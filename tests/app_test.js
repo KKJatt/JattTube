@@ -13,6 +13,13 @@ const got = []; let sock = null;
 const say = (m) => sock.write(JSON.stringify(m) + '\n');
 const last = (op) => got.filter((m) => m.op === op).pop();
 net.createServer((s) => { sock = s; s.setEncoding('utf8'); let b = ''; s.on('data', (d) => { b += d; const l = b.split('\n'); b = l.pop(); l.forEach((x) => got.push(JSON.parse(x))); }); }).listen(process.env.KK_TUBED_SOCKET);
+{   // one version for everything: the app, its player and what the app asks for
+    const root = path.join(__dirname, '..'), read = (f) => fs.readFileSync(path.join(root, f), 'utf8');
+    const a = JSON.parse(read('apps/kk_tube/app.json')), v = a.version;
+    assert.strictEqual(a.requires['kk-tubed'], v); assert.strictEqual(JSON.parse(read('native/tool/component.json')).version, v);
+    assert.strictEqual(/const version = "([^"]+)"/.exec(read('native/tubed/main.go'))[1], v);
+    assert(read('apps/kk_tube/main.js').indexOf("spec.version || '" + v + "'") > 0);
+}
 const { headUnit } = require('../kit/tools/hu-stub');
 const errors = [];
 const hu = headUnit(path.join(__dirname, '..', 'dist', 'kk_tube'), { dataDir: tmp, fresh: true, image: () => Promise.resolve(),

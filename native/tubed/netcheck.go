@@ -22,7 +22,7 @@ func (s *Server) netCheck(ctx context.Context, say func(string)) {
 	}
 	why := func(err error) string { return plain(err) }
 
-	fmt.Fprintf(&b, "Player %s, yt-dlp %s\n", version, s.res.Version())
+	fmt.Fprintf(&b, "JattTube %s, yt-dlp %s\n", version, s.res.Version())
 	now := time.Now()
 	line(!now.Before(built), "Clock", "%s", now.UTC().Format("2006-01-02 15:04 MST"))
 	_, err := os.Stat(s.res.python)

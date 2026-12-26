@@ -121,7 +121,8 @@ cd native/tubed && KK_FFMPEG=$PWD/../tool/kk-ffmpeg go test .    # without KK_FF
 ```
 
 After a change in `native/tubed`, run `native/build.sh go` and commit `native/tool`: the car runs the program there, not
-the source. Raise the version in `native/tool/component.json`, `native/tubed/main.go` and `apps/kk_tube/app.json`.
+the source. Raise the version in `native/tool/component.json`, `native/tubed/main.go` and `apps/kk_tube/app.json`
+(also its `requires`): the same number everywhere, JattTube has one version.
 
 BMW's oap-sdk is not in this repository; the head unit uses its own. Not connected with YouTube, Google or BMW.
 Licences of the programs in `native/tool`: `native/tool/licenses/NOTICE.txt`.

@@ -618,7 +618,7 @@ mgu.run({
                 if (last) pill(cv, t, x, 388, 490, 64, wrap(cv, 'Continue: ' + titleOf(last), 26, 450, 1, L)[0], () => c.send('resume'), 'resume');
                 pill(cv, t, last ? x + 520 : x, 388, 305, 64, 'Search YouTube', () => go(SEARCH));
                 pill(cv, t, last ? x + 855 : x + 335, 388, 305, 64, 'Scan with your phone', () => go(PHONE));
-                cv.text('JattTube ' + (ctx.spec.version || '') + '  ·  Player ' + (c.version || '?'), 1560, 508, 16, t.dim, { align: 'right', font: 'label', literal: true });
+                cv.text('JattTube ' + (ctx.spec.version || ''), 1560, 508, 16, t.dim, { align: 'right', font: 'label', literal: true });
                 if (!c.info.online) cv.text("No internet. Connect the car to the phone's hotspot in MGU Store settings.", W / 2, 488, 22, t.warn, { align: 'center', font: 'label' });
             }
             drawKnob(cv, t);
@@ -626,15 +626,14 @@ mgu.run({
         });
 
         /* ---------------- rows of our own in Settings ---------------- */
-        ctx.versionNote = () => (c.version ? 'Player ' + c.version : '');
         ctx.settingsRow({
             label: 'About JattTube',
-            value: 'Version ' + (ctx.spec.version || '0.2.0'),
+            value: 'Version ' + (ctx.spec.version || '0.2.1'),
             open: () => cardSheet({
                 title: 'About JattTube',
                 heading: 'JattTube was made by KKJatt',
                 subtitle: 'USA Hummer H2 Edition  ·  Full-screen passenger YouTube for BMW MGU',
-                rows: [['CREATOR', 'KKJatt'], ['APP', 'JattTube'], ['VERSION', ctx.spec.version || '0.2.0'], ['PLAYER', c.version || 'not running']],
+                rows: [['CREATOR', 'KKJatt'], ['APP', 'JattTube'], ['VERSION', ctx.spec.version || '0.2.1']],
                 note: 'JattTube was made by KKJatt. Works parked or in motion with phone remote support.',
                 actions: [],
             }),
