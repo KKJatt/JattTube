@@ -65,6 +65,11 @@ mgu.run({
             codeBusy = false; codeT = 0; // an answer on its way was lost with the connection
             if (tab === PHONE) { wantCode(); wantPage(); }
         });
+        // the car was off meanwhile: the first page, nothing left of the last drive
+        c.on('fresh', () => {
+            asked++; query = ''; keyboard = true; busy = false; results = []; resPage = 0; resError = ''; sheetFor = ''; added = {}; queueY = 0;
+            go(PLAYER);
+        });
         settings.onChange((k) => { redraw(); if (k === 'quality' || k === 'soundon' || k === 'autoplay' || k === 'lip') push(); });
 
         const go = (i) => {
@@ -638,7 +643,7 @@ mgu.run({
                 seekRect = null;
                 drawHero(cv);
                 const last = c.info.last, x = last ? 220 : W / 2 - 320; // what was watched last, also after the car was off
-                if (last) pill(cv, t, x, 388, 490, 64, wrap(cv, 'Continue: ' + titleOf(last), 26, 450, 1, L)[0], () => c.send('resume'), 'resume');
+                if (last) pill(cv, t, x, 388, 490, 64, wrap(cv, 'Last played: ' + titleOf(last), 26, 450, 1, L)[0], () => c.send('resume'), 'resume');
                 pill(cv, t, last ? x + 520 : x, 388, 305, 64, 'Search YouTube', () => go(SEARCH));
                 pill(cv, t, last ? x + 855 : x + 335, 388, 305, 64, 'Scan with your phone', () => go(PHONE));
                 cv.text('JattTube ' + (ctx.spec.version || ''), 1560, 508, 16, t.dim, { align: 'right', font: 'label', literal: true });
@@ -651,12 +656,12 @@ mgu.run({
         /* ---------------- rows of our own in Settings ---------------- */
         ctx.settingsRow({
             label: 'About JattTube',
-            value: 'Version ' + (ctx.spec.version || '0.2.2'),
+            value: 'Version ' + (ctx.spec.version || '0.2.3'),
             open: () => cardSheet({
                 title: 'About JattTube',
                 heading: 'JattTube was made by KKJatt',
                 subtitle: 'USA Hummer H2 Edition  ·  Full-screen passenger YouTube for BMW MGU',
-                rows: [['CREATOR', 'KKJatt'], ['APP', 'JattTube'], ['VERSION', ctx.spec.version || '0.2.2']],
+                rows: [['CREATOR', 'KKJatt'], ['APP', 'JattTube'], ['VERSION', ctx.spec.version || '0.2.3']],
                 note: 'JattTube was made by KKJatt. Works parked or in motion with phone remote support.',
                 actions: [],
             }),

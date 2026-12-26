@@ -40,6 +40,8 @@ type Lounge struct {
 	code    string
 	codeAt  time.Time
 	restart context.CancelFunc
+	before  func(id string) bool // played the last time
+	upT     time.Time            // the link began to come up then
 	needed  func() bool
 	changed func()
 	out     chan []loungeMsg
@@ -221,6 +223,15 @@ func (l *Lounge) Code(ctx context.Context) (string, error) {
 	return c, nil
 }
 
+// Again makes the link anew: the unit has slept and the old one is dead.
+func (l *Lounge) Again() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.restart != nil {
+		l.restart()
+	}
+}
+
 // Forget drops every linked phone: a new screen that no phone knows.
 func (l *Lounge) Forget() {
 	l.mu.Lock()
@@ -302,6 +313,7 @@ func (l *Lounge) session(ctx context.Context) error {
 		}
 	}
 	l.mu.Lock()
+	l.upT = time.Now()
 	l.rid, l.ofs, l.aid, l.sid, l.gsid = 41000+rand.Intn(9000), 0, -1, "", ""
 	q := l.common()
 	q.Set("RID", strconv.Itoa(l.rid))
@@ -534,6 +546,14 @@ func (l *Lounge) handle(name string, arg json.RawMessage) {
 					idx = i
 				}
 			}
+		}
+		l.mu.Lock()
+		again := time.Since(l.upT) < 15*time.Second
+		l.mu.Unlock()
+		if again && l.before != nil && idx >= 0 && idx < len(items) && l.p.Snapshot().Item == nil && l.before(items[idx].ID) {
+			log.Printf("phone link: the last time's video comes back by itself: left out")
+			l.sendNow()
+			return
 		}
 		l.p.SetQueue(items, idx, num(m, "currentTime"), str(m, "listId"), str(m, "ctt"))
 	case "updatePlaylist":

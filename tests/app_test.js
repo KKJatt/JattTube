@@ -142,6 +142,9 @@ hu.start();
         state({ state: 'loading', want: true }); await wait(20); hu.display.onTab(0); await draw(); if (keys().indexOf('pause') < 0) { T(800); await draw(); } ok(keys().indexOf('pause') >= 0, 'loading: pause'); state({ state: 'loading', want: false }); await wait(20); await draw(); ok(keys().indexOf('play') >= 0, 'paused meanwhile: play'); }
     // the start page goes on with the last video
     say({ ev: 'state', p: { state: 'idle', item: null, index: -1, count: 0 }, phones: [], online: true, last: { title: 'A long drive through the mountains with a title that does not fit at all', channel: 'C', at: 300 } }); await wait(20); hu.display.onTab(0); await draw(); await tap('resume'); ok(last('resume'), 'continue');
+    // the car was off: the first page, and nothing of the last drive is left on Search
+    hu.display.onTab(1); await draw(); if (keys().indexOf('new') >= 0) await tap('new'); await tap('key c'); say({ ev: 'fresh' }); await wait(20); await draw(); ok(keys().indexOf('resume') >= 0, 'a new drive begins on the first page');
+    got.length = 0; hu.display.onTab(1); await draw(); await tap('key Search'); ok(!last('search'), 'nothing typed is left'); hu.display.onTab(0); await draw();
     state({ item: null, state: 'idle' }); await wait(20); await draw(); ok(keys().indexOf('resume') < 0, 'nothing to go on with');
     // the queue opens where it plays; the one that plays is not begun again
     say({ ev: 'queue', items: Array.from({ length: 30 }, () => item) }); state({ index: 20, count: 30 }); await wait(20); hu.display.onTab(2); await draw(); ok(keys().indexOf('q20') >= 0 && keys().indexOf('q0') < 0, 'the queue at 20: ' + keys());

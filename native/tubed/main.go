@@ -18,7 +18,7 @@ import (
 	"syscall"
 )
 
-const version = "0.2.2" // always the app's own number
+const version = "0.2.3" // always the app's own number
 
 func gid(name string) int {
 	g, err := user.LookupGroup(name)
@@ -182,7 +182,7 @@ func main() {
 			s.save(func(p *prefs) { p.Volume = v })
 		}
 	})
-	l.needed = s.Needed
+	l.needed, l.before = s.Needed, s.before
 	l.changed = func() { s.event("state") }
 	go l.Run(context.Background())
 	go s.page.Run()

@@ -212,6 +212,13 @@ func (s *Server) Needed() bool {
 
 func (s *Server) Serve(ln net.Listener) {
 	go func() {
+		now := time.Now()
+		d := &drive{slept: asleep(), gone: now, idle: now}
+		for t := range time.Tick(250 * time.Millisecond) {
+			s.newDrive(d, t)
+		}
+	}()
+	go func() {
 		k := 0
 		for range time.Tick(time.Second) {
 			if k++; k%60 == 0 { // seldom: it is flash memory
