@@ -79,6 +79,14 @@ hu.start();
         ok(last('search') && last('search').q === 'd' && last('search').n > n1, 'the search is asked again'); }
     say({ ev: 'results', n: last('search').n, q: 'd', items: [], error: 'YouTube cannot be reached' }); state(); await wait(20); await draw();
     await tap('new'); ok(keys().indexOf('key q') >= 0, 'and typing works on');
+    // words above the keys: the last searches first, then how what is typed may go on
+    await draw(); await wait(20); ok(last('suggest') && last('suggest').q === '', 'the last searches are asked for'); say({ ev: 'suggest', q: '', items: ['bmw m5', 'lofi', '\u0a26\u0a3f\u0a32'] }); await wait(20); await draw();
+    ok(keys().indexOf('hint bmw m5') >= 0 && keys().filter((k) => /^hint/.test(k)).length === 2, 'the last searches show: ' + keys().filter((k) => /^hint/.test(k)));
+    got.length = 0; await tap('key c'); await tap('key a'); ok(!last('suggest'), 'not at every key'); await wait(360); await draw(); await wait(20); ok(got.filter((m) => m.op === 'suggest').length === 1 && last('suggest').q === 'ca', 'asked once');
+    say({ ev: 'suggest', q: 'c', items: ['old'] }); await wait(20); await draw(); ok(keys().indexOf('hint old') < 0, 'an old answer changes nothing');
+    say({ ev: 'suggest', q: 'ca', items: ['CA', 'cars and coffee'] }); await wait(20); await draw(); ok(keys().indexOf('hint CA') < 0, 'not what is typed already');
+    await tap('hint cars and coffee'); ok(last('search') && last('search').q === 'cars and coffee', 'a tap searches');
+    say({ ev: 'results', n: last('search').n, q: 'x', items: [] }); await wait(20); await draw(); await tap('new');
     // more results after the first ones; an old answer changes nothing
     { const s = async () => { hu.display.onTab(1); await draw(); if (keys().indexOf('new') >= 0) await tap('new'); for (const k of ['key e', 'key Search']) await tap(k); return last('search').n; };
         const n1 = await s(), l = (k) => Array.from({ length: k }, (_, i) => Object.assign({}, item, { id: 'mor' + (10000000 + i) }));
@@ -137,7 +145,7 @@ hu.start();
     state({ item: null, state: 'idle' }); await wait(20); await draw(); ok(keys().indexOf('resume') < 0, 'nothing to go on with');
     // the queue opens where it plays; the one that plays is not begun again
     say({ ev: 'queue', items: Array.from({ length: 30 }, () => item) }); state({ index: 20, count: 30 }); await wait(20); hu.display.onTab(2); await draw(); ok(keys().indexOf('q20') >= 0 && keys().indexOf('q0') < 0, 'the queue at 20: ' + keys());
-    got.length = 0; await tap('q20'); ok(!last('jump'), 'it plays on'); hu.display.onTab(2); await draw(); await tap('q21'); ok(last('jump').i === 21, 'another one is begun');
+    got.length = 0; await tap('q20'); ok(!last('jump'), 'it plays on'); hu.display.onTab(2); await draw(); await tap('q21'); ok(last('jump').i === 21 && last('jump').id === item.id, 'another one is begun');
     // a page that stands still is not drawn all the time
     { state({ state: 'paused' }); hu.display.onTab(3); await wait(150); await draw(); let k = 0; const image = hu.ctx.ui.image; hu.ctx.ui.image = (a, b) => { k++; return image.call(hu.ctx.ui, a, b); };
         for (const end = Date.now() + 1000; Date.now() < end;) { await hu.loopFn(); await wait(10); } hu.ctx.ui.image = image; ok(k >= 4 && k < 40, 'drawn ' + k + ' times a second'); }

@@ -171,9 +171,9 @@ func TestProxyIsForTheInternetOnly(t *testing.T) {
 
 /* ---------------- the whole player with a test clip ---------------- */
 
-const fakeWorker = `import json,sys
-for l in sys.stdin:
-    r=json.loads(l)
+const fakeWorker = `import json,sys,threading
+def one(r):
+    global seen,off
     a={'n':r['n_'],'ok':True}
     if r['op']=='resolve':
         if r['id']=='refusedvide': a={'n':r['n_'],'ok':False,'error':'YouTube asks this connection to sign in. Try'}
@@ -190,7 +190,8 @@ for l in sys.stdin:
             s=lambda p,**k: dict(url='%[1]s/'+p,headers={},size=0,vcodec='avc1',acodec='mp4a',**k)
             a.update(id=r['id'],title='Clip '+r['id'],channel='Test',duration=20,video=s('v.mp4',w=640,h=360,fps=30),audio=s('a.m4a'))
     else: a['items']=[dict(id='AAAAAAAAAA%%d'%%i,title='Hit %%d'%%i,channel='C',duration=60) for i in range(9)]
-    print(json.dumps(a),flush=True)
+    sys.stdout.write(json.dumps(a)+'\n'); sys.stdout.flush()
+for l in sys.stdin: threading.Thread(target=one,args=(json.loads(l),),daemon=True).start()
 `
 
 type rig struct {

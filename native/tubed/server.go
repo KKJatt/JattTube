@@ -38,6 +38,7 @@ type Server struct {
 	saved   prefs
 	last    lastSeen
 	lastT   time.Time // when it was written
+	words   []string  // the newest searches
 }
 
 // lastSeen is what was watched last and where, to go on with after the car was off.
@@ -49,6 +50,7 @@ type lastSeen struct {
 func (s *Server) lastFile() string { return filepath.Join(s.cfg.State, "last.json") }
 
 func (s *Server) readLast() {
+	readJSON(s.wordsFile(), &s.words)
 	var l lastSeen
 	if !readJSON(s.lastFile(), &l) {
 		return
@@ -98,6 +100,8 @@ type prefs struct {
 	Page   bool   `json:"page,omitempty"`  // the phone page has been asked for
 	Key    string `json:"key,omitempty"`   // its key
 	Speed  int    `json:"speed,omitempty"` // of the connection the last time, kB/s
+	// what YouTube calls this unit: the first video after a start does not wait for it
+	Visitor string `json:"visitor,omitempty"`
 }
 
 // save changes what is kept between starts.
@@ -122,6 +126,7 @@ type request struct {
 	View   bool     `json:"view"`
 	T      float64  `json:"t"`
 	I      int      `json:"i"`
+	ID     string   `json:"id"` // of the video at i
 	V      int      `json:"v"`
 	Muted  bool     `json:"muted"`
 	Q      string   `json:"q"`
@@ -304,6 +309,11 @@ func (s *Server) do(c *conn, r request) {
 			s.send(c, m)
 		})
 		return
+	case "suggest":
+		async(func() {
+			s.send(c, map[string]any{"ev": "suggest", "n": r.N, "q": r.Q, "items": s.suggest(bg, r.Q)})
+		})
+		return
 	case "page":
 		cancel()
 		go func() {
@@ -374,17 +384,20 @@ func (s *Server) do(c *conn, r request) {
 		s.p.Seek(r.T)
 	case "volume":
 		s.p.SetVolume(r.V, r.Muted)
-	case "open", "add":
+	case "open", "add", "addnext":
 		if !videoID.MatchString(r.Item.ID) {
 			return
 		}
-		if r.Op == "open" {
+		switch r.Op {
+		case "open":
 			s.p.Open(r.Item)
-		} else {
+		case "add":
 			s.p.Add(r.Item)
+		default:
+			s.p.AddNext(r.Item)
 		}
 	case "jump":
-		s.p.Jump(r.I)
+		s.p.Jump(s.p.Where(r.I, r.ID))
 	case "resume": // the last time's video, where it was
 		s.mu.Lock()
 		l := lastSeen{Items: append([]Item{}, s.last.Items...), At: s.last.At}
@@ -393,7 +406,7 @@ func (s *Server) do(c *conn, r request) {
 			s.p.SetQueue(l.Items, 0, max(0, l.At-3), "", "")
 		}
 	case "remove":
-		s.p.Remove(r.I)
+		s.p.Remove(s.p.Where(r.I, r.ID))
 	case "thumbs":
 		s.thumbs.Show(r.IDs, r.Cols, r.Next...)
 	case "unlink":
@@ -426,10 +439,80 @@ func (s *Server) warm() {
 	if s.yt != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
-		s.yt.Visitor(ctx, false)
+		s.mu.Lock()
+		v := s.saved.Visitor
+		s.mu.Unlock()
+		s.yt.Known(v)
+		go s.likely()
+		if v = s.yt.Renew(ctx); v != "" {
+			s.save(func(p *prefs) { p.Visitor = v })
+		}
 		return
 	}
 	s.find.Warm()
+	s.likely()
+}
+
+// likely: the video "Continue" on the first page would play is looked up already.
+func (s *Server) likely() {
+	s.mu.Lock()
+	id := ""
+	if len(s.last.Items) > 0 {
+		id = s.last.Items[0].ID
+	}
+	s.mu.Unlock()
+	if time.Sleep(time.Second); id != "" { // the app says first which picture quality is wanted
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		defer cancel()
+		s.p.MakeReady(ctx, id)
+	}
+}
+
+/* ---------------- words to search for ---------------- */
+
+func (s *Server) wordsFile() string { return filepath.Join(s.cfg.State, "searches.json") }
+
+// searched keeps the newest searches that found something.
+func (s *Server) searched(q string) {
+	if q = strings.Join(strings.Fields(q), " "); q == "" || len(q) > 80 || strings.Contains(q, "://") {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.words) > 0 && s.words[0] == q {
+		return
+	}
+	l := []string{q}
+	for _, w := range s.words {
+		if !strings.EqualFold(w, q) && len(l) < 8 {
+			l = append(l, w)
+		}
+	}
+	s.words = l
+	writeJSON(s.wordsFile(), l)
+}
+
+// suggest: how what is typed may go on; before anything is typed, the newest searches.
+func (s *Server) suggest(ctx context.Context, q string) []string {
+	if q = strings.TrimSpace(q); q == "" {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return append([]string{}, s.words...)
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	out := []string{}
+	b, err := fetch(ctx, s.net.Client, s.cfg.Suggest+"?client=firefox&ds=yt&hl=en&ie=utf-8&oe=utf-8&q="+url.QueryEscape(q), 1<<20)
+	var a []json.RawMessage // ["typed", ["one", "two"], ...]
+	var l []string
+	if err == nil && json.Unmarshal(b, &a) == nil && len(a) > 1 && json.Unmarshal(a[1], &l) == nil {
+		for _, w := range l {
+			if w = strings.TrimSpace(w); w != "" && w != q && len(w) <= 80 && len(out) < 8 {
+				out = append(out, w)
+			}
+		}
+	}
+	return out
 }
 
 var linkID = regexp.MustCompile(`(?:[?&]v=|youtu\.be/|/shorts/|/embed/|/live/)([0-9A-Za-z_-]{11})(?:[^0-9A-Za-z_-]|$)`)
@@ -468,8 +551,14 @@ func (s *Server) search(ctx context.Context, q string, first func([]Item)) ([]It
 			}
 		}
 	}
+	if s.res != nil {
+		go s.res.Warm() // a video is chosen next
+	}
 	l, err := s.lookFor(ctx, q, some)
 	p := playable(l)
+	if len(p) > 0 {
+		s.searched(q)
+	}
 	if err == nil && len(l) > 0 && len(p) == 0 {
 		err = errors.New("Only live streams were found. JattTube cannot play those")
 	}

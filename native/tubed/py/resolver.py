@@ -8,6 +8,7 @@ import json
 import re
 import ssl
 import sys
+import threading
 import time
 
 out = sys.stdout
@@ -172,7 +173,13 @@ def related(req):
     return a
 
 
-OPS = {'version': lambda r: {'version': __version__}, 'resolve': resolve, 'search': search, 'list': playlist,
+def version(req):
+    """Also loads what a first lookup would wait for."""
+    yt_dlp.YoutubeDL(options({})).get_info_extractor('Youtube')
+    return {'version': __version__}
+
+
+OPS = {'version': version, 'resolve': resolve, 'search': search, 'list': playlist,
        'related': related}
 
 
@@ -197,16 +204,23 @@ def clean(e):
     return (s.split('\n')[0].split('. Use --')[0] or e.__class__.__name__)[:200]
 
 
-for line in sys.stdin:
-    try:
-        r = json.loads(line)
-    except ValueError:
-        continue
+said = threading.Lock()
+
+
+def answer(r):
     try:
         a = OPS[r.get('op')](r)
         a['ok'] = True
     except Exception as e:                   # every failure is an answer: the worker stays up
         a = {'ok': False, 'error': clean(e)}
     a['n'] = r.get('n_')
-    out.write(json.dumps(a) + '\n')
-    out.flush()
+    with said:
+        out.write(json.dumps(a) + '\n')
+        out.flush()
+
+
+for line in sys.stdin:                       # side by side: a video just chosen does not wait for one being made ready
+    try:
+        threading.Thread(target=answer, args=(json.loads(line),)).start()
+    except ValueError:
+        continue

@@ -23,6 +23,7 @@ type Config struct {
 	Resolver string `json:"resolver"` // tests: another worker script
 	Thumbs   string `json:"thumbs"`   // tests: another picture host
 	OEmbed   string `json:"oembed"`
+	Suggest  string `json:"suggest"`
 	Lists    string `json:"lists"`   // tests: another place for searches (innertube.go)
 	Node     string `json:"node"`    // the unit's: runs carsound.js
 	Media    string `json:"media"`   // sound files the car's player reads: it is another user
@@ -36,7 +37,8 @@ func defaults() *Config {
 		Group: "tm_oap_app", UID: 3977, Lease: "/run/mgu-uplink/lease.json", Python: "/var/opt/mgu-python/current/bin/python3",
 		Video: "/dev/shm/mgu-video-kktube", Sheet: "/dev/shm/mgu-video-kktube-sheet",
 		Lounge: "https://www.youtube.com/api/lounge", Name: "BMW", Thumbs: "https://i.ytimg.com/vi/", OEmbed: "https://www.youtube.com/oembed",
-		Lists: "https://www.youtube.com/youtubei/v1/", Node: "/usr/bin/node", Media: "/var/opt/kk-tubed/media", Uplink: "/run/mgu-uplink/status.json", CarWifi: "wlan_bridge",
+		Suggest: "https://suggestqueries.google.com/complete/search",
+		Lists:   "https://www.youtube.com/youtubei/v1/", Node: "/usr/bin/node", Media: "/var/opt/kk-tubed/media", Uplink: "/run/mgu-uplink/status.json", CarWifi: "wlan_bridge",
 	}
 }
 

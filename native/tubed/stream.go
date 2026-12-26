@@ -360,6 +360,9 @@ func (x *source) pump() {
 					return
 				}
 				p = &piece{at: pos, end: min(pos+x.all.part()-1, h.end)}
+				if x.audio { // small ones: the first picture comes over the same line
+					p.end = min(p.end, pos+256<<10-1)
+				}
 				if x.size > 0 {
 					p.end = min(p.end, x.size-1)
 				}
@@ -438,7 +441,9 @@ func (x *source) fill(ctx context.Context, p *piece) error {
 		if n > 0 {
 			tries = 0
 			x.mu.Lock()
-			x.no = nil
+			if !x.dead { // the piece beside this one was refused for good: that stays known
+				x.no = nil
+			}
 			x.mu.Unlock()
 		}
 		if err == nil {

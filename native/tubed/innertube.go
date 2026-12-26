@@ -80,6 +80,26 @@ func (y *Innertube) post(ctx context.Context, what string, q map[string]any) (ma
 	return m, nil
 }
 
+// Known takes the visitor of the last start, until YouTube names one now.
+func (y *Innertube) Known(v string) {
+	y.mu.Lock()
+	if y.visitor == "" && len(v) < 600 {
+		y.visitor = v // y.at stays: the next answer's replaces it
+	}
+	y.mu.Unlock()
+}
+
+// Renew asks for a visitor when none was named lately; the connection is open for the first search then, too.
+func (y *Innertube) Renew(ctx context.Context) string {
+	y.mu.Lock()
+	old := y.visitor != "" && time.Since(y.at) > 6*time.Hour
+	y.mu.Unlock()
+	if old {
+		y.post(ctx, "search", map[string]any{"query": "music", "params": videosOnly})
+	}
+	return y.Visitor(ctx, false)
+}
+
 // Visitor gives the session's visitor, asking for one when there is none yet or a fresh one is wanted. "" when YouTube
 // does not say.
 func (y *Innertube) Visitor(ctx context.Context, fresh bool) string {

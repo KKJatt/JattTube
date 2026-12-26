@@ -9,7 +9,9 @@ class YoutubeDL:
     def __init__(self, o): self.o = o
     def __enter__(self): return self
     def __exit__(self, *a): pass
+    def get_info_extractor(self, key): assert key == 'Youtube'
     def extract_info(self, url, download):
+        if 'slowslowslo' in url: import time; time.sleep(1)
         if self.o.get('extract_flat'):
             with open(os.environ['CALLS'], 'a') as f: f.write(url + '\\n')
             if 'list=RDnomixnomix0' in url: raise utils.YoutubeDLError('no mix')
@@ -46,6 +48,10 @@ with tempfile.TemporaryDirectory() as d:
     a, n = ask('allbotbot00', visitor='V1'); g = json.load(open(d + '/args')); assert not a['ok'] and n == 3 and not g, g
     a, n = ask('plainvideo0', 'related'); assert [i['id'] for i in a['items']] == ['plainvideo0', 'mixmixmix01'] and n == 1, (a, n)
     a, n = ask('nomixnomix0', 'related'); assert a['ok'] and a['items'] and n == 2, (a, n)
+    # side by side: a slow one holds nobody up, and every answer comes
+    r = subprocess.run([sys.executable, here + '/../native/tubed/py/resolver.py'], input=''.join(json.dumps({'op': o, 'id': v, 'n_': n}) + '\n' for n, o, v in ((1, 'resolve', 'slowslowslo'), (2, 'resolve', 'plainvideo0'), (3, 'version', ''))),
+                       env=dict(os.environ, PYTHONPATH=d, CALLS=d + '/calls'), capture_output=True, text=True, check=True)
+    l = [json.loads(x) for x in r.stdout.splitlines()]; assert all(x['ok'] for x in l) and sorted(x['n'] for x in l) == [1, 2, 3] and l[-1]['n'] == 1, l
 # which streams: with the real yt-dlp that is shipped
 import glob, importlib.util, io
 sys.path[:0] = glob.glob(here + '/../native/tool/engine/yt_dlp-*.whl')

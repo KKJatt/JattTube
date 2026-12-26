@@ -236,7 +236,7 @@ func (g *Page) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		switch q.Op { // these and nothing else of what the app may ask
-		case "play", "pause", "next", "prev", "seek", "volume", "open", "add", "jump", "remove", "stop":
+		case "play", "pause", "next", "prev", "seek", "volume", "open", "add", "addnext", "jump", "remove", "stop":
 			g.s.do(nil, q)
 			if q.Op == "open" || q.Op == "jump" {
 				g.s.send(nil, map[string]any{"ev": "show"}) // the app turns to the video

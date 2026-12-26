@@ -387,11 +387,33 @@ mgu.run({
             }
             return undefined;
         };
+        /** above the keys: how the words may go on, or the last searches while there are none */
+        let hints = [], hintFor = null, hintAt = 0, hintQ = '';
+        c.on('suggest', (m) => { if (m.q === query.trim()) hints = m.items || []; });
+        const drawHints = (cv, t) => {
+            const q = query.trim();
+            if (q !== hintQ) { hintQ = q; hintAt = Date.now(); if (!q) hints = []; }
+            if (c.up && hintFor !== q) { // asked once the finger rests
+                if (!q || Date.now() - hintAt > 300) { hintFor = q; c.send('suggest', { q }); } else moving = true;
+            }
+            let x = 115;
+            for (const h of hints) {
+                if (h.toLowerCase() === q.toLowerCase() || !/^[\x20-\u024f]+$/.test(h)) continue; // (letters the car's font has)
+                const text = wrap(cv, h, 23, 380, 1, L)[0], w = Math.max(110, Math.ceil(cv.textWidth(text, 23, L)) + 40);
+                if (x + w > 1485) break;
+                cv.roundRect(x, 114, w, 48, 24, '#ffffff0d');
+                cv.strokeRoundRect(x, 114, w, 48, 24, 1.5, '#ffffff2e');
+                cv.text(text, x + w / 2, 146, 23, t.text, { align: 'center', font: 'label', literal: true });
+                cv.target(x, 114, w, 48, () => { query = h; search(); }, 'hint ' + h, 24);
+                x += w + 12;
+            }
+        };
         const drawKeys = (cv, t) => {
-            const y0 = 124, ph = 78, kh = 68, type = (ch) => { if (query.length < 80) query += ch; };
+            drawHints(cv, t);
+            const y0 = 170, ph = 68, kh = 60, type = (ch) => { if (query.length < 80) query += ch; };
             const key = (x, y, w, label, run, lit) => {
                 cv.roundRect(x, y, w, kh, 10, lit ? withAlpha(t.sel || t.accent, 0.85) : '#ffffff17');
-                cv.text(label, x + w / 2, y + 44, 28, '#ffffff', { align: 'center', font: 'label', literal: true });
+                cv.text(label, x + w / 2, y + 40, 28, '#ffffff', { align: 'center', font: 'label', literal: true });
                 cv.target(x, y, w, kh, run, 'key ' + label, 10);
             };
             KEYS.forEach((row, r) => {
@@ -409,6 +431,7 @@ mgu.run({
         const search = () => {
             const q = query.trim();
             if (!q) return;
+            hintFor = null;
             keyboard = false; busy = true; busyT = Date.now(); resError = ''; results = []; resPage = 0; sheetFor = ''; added = {};
             askSearch(++asked);
         };
@@ -454,9 +477,9 @@ mgu.run({
                 cv.text(wrap(cv, clean(it.channel), 21, 250, 1, L)[0], rx - 510, y + 39, 21, t.dim, L);
                 cv.text(it.duration ? time(it.duration) : '', rx - 135, y + 39, 21, t.dim, { align: 'right', font: 'label' });
                 if (y >= top && y + ROW <= bottom + 1) {
-                    cv.target(lx, y, rx - lx - 120, ROW, () => { if (on && p.state !== 'error') c.send('play'); else c.send('jump', { i }); go(PLAYER); }, 'q' + i, 10);
+                    cv.target(lx, y, rx - lx - 120, ROW, () => { if (on && p.state !== 'error') c.send('play'); else c.send('jump', { i, id: it.id }); go(PLAYER); }, 'q' + i, 10);
                     cv.line(rx - 70, y + 22, rx - 52, y + 40, 3, t.dim); cv.line(rx - 52, y + 22, rx - 70, y + 40, 3, t.dim);
-                    cv.target(rx - 104, y, 100, ROW, () => c.send('remove', { i }), 'x' + i, 10);
+                    cv.target(rx - 104, y, 100, ROW, () => c.send('remove', { i, id: it.id }), 'x' + i, 10);
                 }
             });
             cv.noclip();
@@ -628,12 +651,12 @@ mgu.run({
         /* ---------------- rows of our own in Settings ---------------- */
         ctx.settingsRow({
             label: 'About JattTube',
-            value: 'Version ' + (ctx.spec.version || '0.2.1'),
+            value: 'Version ' + (ctx.spec.version || '0.2.2'),
             open: () => cardSheet({
                 title: 'About JattTube',
                 heading: 'JattTube was made by KKJatt',
                 subtitle: 'USA Hummer H2 Edition  ·  Full-screen passenger YouTube for BMW MGU',
-                rows: [['CREATOR', 'KKJatt'], ['APP', 'JattTube'], ['VERSION', ctx.spec.version || '0.2.1']],
+                rows: [['CREATOR', 'KKJatt'], ['APP', 'JattTube'], ['VERSION', ctx.spec.version || '0.2.2']],
                 note: 'JattTube was made by KKJatt. Works parked or in motion with phone remote support.',
                 actions: [],
             }),

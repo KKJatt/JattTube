@@ -214,6 +214,9 @@ func (c *Car) Pause(n int) {
 	}
 	c.mu.Unlock()
 }
+
+// Again ends a helper that hangs; the next play starts a new one.
+func (c *Car) Again() { c.mu.Lock(); c.sendLocked(map[string]any{"op": "again"}); c.mu.Unlock() }
 func (c *Car) Release() {
 	c.mu.Lock()
 	if !c.never {
@@ -346,6 +349,7 @@ func (p *Player) carSound(ctx context.Context, gen int, r *Resolved, url string,
 		p.mu.Unlock()
 	}
 	pos, t0, tries, steals, broken := at, time.Now(), 0, 0, error(nil)
+	caught := false // the sound was cut anew once because the picture had run ahead
 	var olds []string
 	n := 0
 	defer func() {
@@ -415,7 +419,7 @@ func (p *Player) carSound(ctx context.Context, gen int, r *Resolved, url string,
 			continue
 		}
 		// enough of it: all, or so much that the rest will be there long before it is needed
-		end := false
+		end, was := false, -1.0 // was: there already, from before
 		for broken == nil {
 			var have float64
 			var ch <-chan struct{}
@@ -427,7 +431,10 @@ func (p *Player) carSound(ctx context.Context, gen int, r *Resolved, url string,
 			if end || have >= windowMax-60 {
 				break
 			}
-			if n > 0 && have >= 20 || (have >= 60 || have >= 25 && el > 4) && left*el/have > 1.5 {
+			if was < 0 {
+				was = have
+			}
+			if have >= 20 && (n > 0 || was >= 20 || el > 1.2 && left*el/(have-was+0.01) > 1.5) {
 				break
 			}
 			select {
@@ -458,6 +465,10 @@ func (p *Player) carSound(ctx context.Context, gen int, r *Resolved, url string,
 			if pos = p.clock.Pos(); over() {
 				return begun, nil
 			}
+		}
+		for len(olds) > 1 { // a car without sound is asked again and again
+			os.Remove(olds[0])
+			olds = olds[1:]
 		}
 		file := filepath.Join(p.car.dir, token()+".m4a")
 		from, length, err := tape.Cut(file, pos, windowMax)
@@ -512,7 +523,14 @@ func (p *Player) carSound(ctx context.Context, gen int, r *Resolved, url string,
 					heard = e.at
 					p.car.hush(fmt.Sprintf("the car has just started: the sound comes in %d s", int(e.Ms/1000)+1))
 					p.emit("state")
+					if silent && !caught && e.Ms <= 1000 { // the picture ran on meanwhile: the sound from where it is now
+						caught, again = true, true
+					}
 				case "playing":
+					if silent && !caught && p.clock.Pos()-from-late > 1.5 {
+						caught, again = true, true
+						break
+					}
 					playing, silent = e.at, false
 					clocked(true)
 					if !set(Playing, from+late, true) {
@@ -618,6 +636,7 @@ func (p *Player) carSound(ctx context.Context, gen int, r *Resolved, url string,
 					return begun, nil
 				}
 				if time.Since(heard) > 70*time.Second {
+					p.car.Again()
 					if err := failed("the car's player does not answer"); err != nil {
 						return begun, err
 					}

@@ -278,6 +278,37 @@ func (p *Player) Add(it Item) {
 	p.nameQueue()
 }
 
+// AddNext puts it right behind the one that plays.
+func (p *Player) AddNext(it Item) {
+	p.mu.Lock()
+	idle := p.idx < 0
+	at := min(p.idx+1, len(p.queue))
+	p.queue = append(append(append([]Item{}, p.queue[:at]...), it), p.queue[at:]...)
+	p.mu.Unlock()
+	p.emit("queue")
+	p.emit("state")
+	if idle {
+		p.Jump(0)
+	}
+	p.nameQueue()
+}
+
+// Where: the place of the video someone tapped as number i, in a list that may have changed since; -1 when it is gone.
+func (p *Player) Where(i int, id string) int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if id == "" || i >= 0 && i < len(p.queue) && p.queue[i].ID == id {
+		return i
+	}
+	best := -1
+	for k, it := range p.queue {
+		if it.ID == id && (best < 0 || max(k-i, i-k) < max(best-i, i-best)) {
+			best = k
+		}
+	}
+	return best
+}
+
 // Jump is someone's choice: the failures before it do not count.
 func (p *Player) Jump(i int) { p.mu.Lock(); p.fails = 0; p.mu.Unlock(); p.jump(i) }
 func (p *Player) jump(i int) {
@@ -540,7 +571,9 @@ func (p *Player) retryLocked(at float64) {
 		p.slow = false
 		if p.again == 0 {
 			p.cur = p.readyLocked(it.ID)
-			p.next.r = nil // once: should it not play, it is asked for anew
+			if p.next.id == it.ID || p.next.r == nil { // once: should it not play, it is asked for anew
+				p.next = ahead{}
+			}
 			p.curAt = time.Now()
 		}
 	}
@@ -625,6 +658,7 @@ func (p *Player) finish(gen int, err error) {
 			p.again++
 			at := p.clock.Pos()
 			p.stopLocked()
+			p.showing = p.shownID == p.queue[p.idx].ID // the last picture stays meanwhile
 			gen = p.gen
 			p.state = Failed
 			p.err, _, _ = strings.Cut(err.Error(), ". ")
@@ -773,6 +807,27 @@ func (p *Player) readyLocked(id string) *Resolved {
 	return nil
 }
 
+// MakeReady looks a video up that will probably be chosen, while nothing plays.
+func (p *Player) MakeReady(ctx context.Context, id string) {
+	p.mu.Lock()
+	h := p.height
+	if p.idx >= 0 || p.next.id == id && p.next.height == h && time.Since(p.next.at) < 2*time.Hour {
+		p.mu.Unlock()
+		return
+	}
+	p.next = ahead{id: id, height: h, at: time.Now()}
+	p.mu.Unlock()
+	r, err := p.res.Resolve(ctx, id, h, 0)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.next.id != id || p.next.r != nil {
+		return
+	}
+	if p.next.r = r; err != nil {
+		p.next = ahead{}
+	}
+}
+
 func (p *Player) prepare(ctx context.Context, gen int) {
 	for first := true; ; first = false {
 		wait := 3 * time.Second
@@ -804,12 +859,17 @@ func (p *Player) prepare(ctx context.Context, gen int) {
 		p.mu.Unlock()
 		r, err := p.res.Resolve(ctx, id, h, 0)
 		if err != nil {
+			p.mu.Lock()
+			if ctx.Err() != nil && p.next.id == id && p.next.r == nil { // broken off, not refused
+				p.next = ahead{}
+			}
+			p.mu.Unlock()
 			continue
 		}
 		if r.Audio != nil && p.car.Ways() != nil {
 			r.tape = NewTape()
 			u := p.streams.Add(id, true, r.Audio)
-			r.tape.Load(ctx, u, 0, 90)
+			r.tape.Load(ctx, u, 0, 300) // a whole song: then the car gets it in one file
 			p.streams.Drop(u)
 		}
 		p.mu.Lock()

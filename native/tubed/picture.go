@@ -104,7 +104,7 @@ func (p *Player) roll(ctx context.Context, v *level, k int, from float64) *film 
 	go func() {
 		defer close(f.ch)
 		defer cancel()
-		c, out, err := p.ffmpeg(fctx, "-threads", "3", "-ss", secs(from), "-i", v.url, "-an", "-sn",
+		c, out, err := p.ffmpeg(fctx, "-threads", "3", "-fpsprobesize", "0", "-ss", secs(from), "-i", v.url, "-an", "-sn",
 			"-vf", fmt.Sprintf("fps=%.3f,scale=%d:%d:flags=fast_bilinear,format=yuv420p", fps, w, h), "-f", "rawvideo", "pipe:1")
 		if err != nil {
 			log.Printf("decoder: %v", err)
@@ -411,6 +411,10 @@ func (p *Player) video(ctx context.Context, gen int, r *Resolved, first chan str
 			continue
 		}
 		d := cur.pts() - now
+		if run && nx == nil && d > 4 { // the sound went back: the picture with it
+			open(k, 0)
+			continue
+		}
 		if !(fresh && !run) { // a paused video, or one just moved, shows its picture at once
 			if !run || d > 0.002 {
 				w := 10 * time.Millisecond

@@ -79,20 +79,28 @@ const refused = "YouTube asks this connection to sign in" // how resolver.py beg
 const unreachable = "YouTube cannot be reached"           // the same
 const notSent = "YouTube did not send the video"
 
-// Resolver keeps one yt-dlp worker (py/resolver.py) running and asks it one thing at a time.
+// Resolver keeps one yt-dlp worker (py/resolver.py) running and asks it two things at a time at most.
 type Resolver struct {
 	python, script, qjs, shipped, engine, cache, ca, proxy string
 
-	sem    chan struct{} // one request at a time
+	sem    chan struct{} // two requests at a time
 	mu     sync.Mutex
 	cmd    *exec.Cmd
 	in     io.WriteCloser
-	out    chan answer
+	wait   map[int]chan answer // who waits for the running worker
+	doing  map[string]*lookup  // videos being looked up now
+	upd    sync.Mutex
 	n      int
 	idle   *time.Timer
 	verStr string
 	yt     *Innertube // nil: yt-dlp alone
 	left   leftover
+}
+
+// lookup is one on its way. wanted: someone else waits for it too.
+type lookup struct {
+	done   chan struct{}
+	wanted bool
 }
 
 // leftover is an answer that came after its asker had gone: someone skipped to the video that was being made ready.
@@ -117,12 +125,12 @@ func (r *Resolver) leftFor(req map[string]any) *Resolved {
 func NewResolver(cfg *Config, proxy string) *Resolver {
 	return &Resolver{python: cfg.Python, script: filepath.Join(cfg.Dir, "py/resolver.py"), qjs: filepath.Join(cfg.Dir, "kk-qjs"),
 		shipped: filepath.Join(cfg.Dir, "engine"), engine: filepath.Join(cfg.State, "engine"), cache: filepath.Join(cfg.State, "cache"),
-		ca: filepath.Join(cfg.Dir, "cacert.pem"), proxy: proxy, sem: make(chan struct{}, 1)}
+		ca: filepath.Join(cfg.Dir, "cacert.pem"), proxy: proxy, sem: make(chan struct{}, 2)}
 }
 
 // another is a second worker with the same parts: a search does not wait for a video that YouTube is slow to give.
 func (r *Resolver) another() *Resolver {
-	return &Resolver{python: r.python, script: r.script, qjs: r.qjs, shipped: r.shipped, engine: r.engine, cache: r.cache, ca: r.ca, proxy: r.proxy, yt: r.yt, sem: make(chan struct{}, 1)}
+	return &Resolver{python: r.python, script: r.script, qjs: r.qjs, shipped: r.shipped, engine: r.engine, cache: r.cache, ca: r.ca, proxy: r.proxy, yt: r.yt, sem: make(chan struct{}, 2)}
 }
 
 func wheels(dir string) []string {
@@ -170,20 +178,35 @@ func (r *Resolver) start(dir string) error {
 	if err = c.Start(); err != nil {
 		return err
 	}
-	ch := make(chan answer, 1)
+	wait := map[int]chan answer{}
+	r.cmd, r.in, r.wait = c, in, wait
 	go func() {
 		sc := bufio.NewScanner(op)
 		sc.Buffer(make([]byte, 64<<10), 8<<20)
 		for sc.Scan() {
 			var a answer
-			if json.Unmarshal(sc.Bytes(), &a) == nil {
-				ch <- a
+			if json.Unmarshal(sc.Bytes(), &a) != nil {
+				continue
 			}
+			r.mu.Lock()
+			if ch := wait[a.N]; ch != nil {
+				ch <- a // it has room for one
+				delete(wait, a.N)
+			}
+			r.mu.Unlock()
 		}
 		c.Wait()
-		close(ch)
+		r.mu.Lock()
+		if r.cmd == c {
+			r.in.Close()
+			r.cmd = nil
+		}
+		for n, ch := range wait {
+			close(ch)
+			delete(wait, n)
+		}
+		r.mu.Unlock()
 	}()
-	r.cmd, r.in, r.out = c, in, ch
 	return nil
 }
 
@@ -191,41 +214,78 @@ func (r *Resolver) stopLocked() {
 	if r.cmd != nil {
 		r.in.Close()
 		r.cmd.Process.Kill()
-		go func(ch chan answer) { // the reader ends
-			for range ch {
-			}
-		}(r.out)
 		r.cmd = nil
 	}
 }
 func (r *Resolver) Stop() { r.mu.Lock(); defer r.mu.Unlock(); r.stopLocked() }
 
 func (r *Resolver) ask(ctx context.Context, req map[string]any) (answer, error) {
+	key, me := "", (*lookup)(nil)
+	if h, ok := req["height"].(int); ok && req["op"] == "resolve" && req["try"] == 0 {
+		key = fmt.Sprint(req["id"], " ", h)
+	}
+	for key != "" { // the same video is on its way already
+		r.mu.Lock()
+		x := r.doing[key]
+		if x == nil {
+			if r.doing == nil {
+				r.doing = map[string]*lookup{}
+			}
+			me = &lookup{done: make(chan struct{})}
+			r.doing[key] = me
+			r.mu.Unlock()
+			break
+		}
+		x.wanted = true
+		r.mu.Unlock()
+		select {
+		case <-x.done:
+		case <-ctx.Done():
+			return answer{}, ctx.Err()
+		}
+		if x := r.leftFor(req); x != nil {
+			return answer{Resolved: *x, OK: true}, nil
+		}
+	}
+	end := func(a *answer) {
+		if me == nil {
+			return
+		}
+		r.mu.Lock()
+		if a != nil && (ctx.Err() != nil || me.wanted) {
+			x := a.Resolved
+			r.left = leftover{req["height"].(int), &x, time.Now()}
+		}
+		delete(r.doing, key)
+		r.mu.Unlock()
+		close(me.done)
+	}
+	if x := r.leftFor(req); x != nil {
+		end(nil)
+		return answer{Resolved: *x, OK: true}, nil
+	}
 	select {
 	case r.sem <- struct{}{}:
 	case <-ctx.Done():
+		end(nil)
 		return answer{}, ctx.Err()
 	}
-	if x := r.leftFor(req); x != nil {
-		<-r.sem
-		return answer{Resolved: *x, OK: true}, nil
-	}
+	defer func() { <-r.sem }() // whoever asked may go: the next one starts, and the worker finishes this one beside it
 	type said struct {
 		a   answer
 		err error
 	}
 	ch := make(chan said, 1)
-	go func() { // whoever asked may go: the worker still gets its moment to finish, as a new one takes seconds to start
-		defer func() { <-r.sem }()
+	go func() {
 		a, err := r.once(ctx, req)
 		if errors.Is(err, errStopped) && ctx.Err() == nil { // ended since the last request (the unit short of memory): a new one
 			log.Printf("resolver: the worker ended, starting it again")
 			a, err = r.once(ctx, req)
 		}
-		if h, ok := req["height"].(int); ok && err == nil && ctx.Err() != nil && req["try"] == 0 {
-			r.mu.Lock()
-			r.left = leftover{h, &a.Resolved, time.Now()}
-			r.mu.Unlock()
+		if err == nil {
+			end(&a)
+		} else {
+			end(nil)
 		}
 		ch <- said{a, err}
 	}()
@@ -239,10 +299,15 @@ func (r *Resolver) ask(ctx context.Context, req map[string]any) (answer, error) 
 
 var errStopped = errors.New("the YouTube worker stopped")
 
+const patience = 20 * time.Second // for an answer whose asker has gone
+
 func (r *Resolver) once(ctx context.Context, req map[string]any) (answer, error) {
 	r.mu.Lock()
 	if r.idle != nil {
 		r.idle.Stop()
+	}
+	if r.cmd != nil && len(r.wait) >= 6 { // it answers nobody
+		r.stopLocked()
 	}
 	if r.cmd == nil {
 		if err := r.start(r.engineDir()); err != nil {
@@ -251,13 +316,20 @@ func (r *Resolver) once(ctx context.Context, req map[string]any) (answer, error)
 		}
 	}
 	r.n++
-	n := r.n
-	req["n_"], req["proxy"], req["qjs"], req["cache"] = n, r.proxy, r.qjs, r.cache
+	req["n_"], req["proxy"], req["qjs"], req["cache"] = r.n, r.proxy, r.qjs, r.cache
 	b, _ := json.Marshal(req)
+	cmd, out := r.cmd, make(chan answer, 1)
+	r.wait[r.n] = out
 	_, err := r.in.Write(append(b, '\n'))
-	out := r.out
 	r.mu.Unlock()
-	fail := func(e error) (answer, error) { r.mu.Lock(); r.stopLocked(); r.mu.Unlock(); return answer{}, e }
+	fail := func(e error) (answer, error) {
+		r.mu.Lock()
+		if r.cmd == cmd {
+			r.stopLocked()
+		}
+		r.mu.Unlock()
+		return answer{}, e
+	}
 	if err != nil {
 		return fail(errStopped)
 	}
@@ -270,11 +342,8 @@ func (r *Resolver) once(ctx context.Context, req map[string]any) (answer, error)
 			if !ok {
 				return fail(errStopped)
 			}
-			if a.N != n {
-				continue
-			}
 			r.mu.Lock()
-			r.idle = time.AfterFunc(10*time.Minute, r.Stop) // its memory back when nothing plays
+			r.restLocked()
 			r.mu.Unlock()
 			if !a.OK {
 				return a, errors.New(a.Error)
@@ -282,20 +351,31 @@ func (r *Resolver) once(ctx context.Context, req map[string]any) (answer, error)
 			return a, nil
 		case <-left:
 			left = nil
-			t.Reset(3 * time.Second)
+			t.Reset(patience)
 		case <-t.C:
-			if ctx.Err() != nil {
-				return fail(ctx.Err())
+			if ctx.Err() != nil { // it goes on alone, in nobody's way
+				return answer{}, ctx.Err()
 			}
 			return fail(errors.New("YouTube did not answer in time"))
 		}
 	}
 }
 
+// restLocked: its memory back when nothing plays.
+func (r *Resolver) restLocked() {
+	if r.idle != nil {
+		r.idle.Stop()
+	}
+	r.idle = time.AfterFunc(10*time.Minute, r.Stop)
+}
+
 // Warm starts the worker, which takes seconds on the head unit, before it is needed.
 func (r *Resolver) Warm() {
 	r.mu.Lock()
 	up := r.cmd != nil
+	if up && r.idle != nil && r.idle.Stop() { // it rests: ten minutes more
+		r.restLocked()
+	}
 	r.mu.Unlock()
 	if !up {
 		r.ask(context.Background(), map[string]any{"op": "version"})
@@ -418,14 +498,18 @@ func (r *Resolver) Update(ctx context.Context, hc *http.Client) (string, error) 
 		}
 	}
 	// it must at least load here
-	t := &Resolver{python: r.python, script: r.script, qjs: r.qjs, shipped: tmp, engine: "", cache: r.cache, ca: r.ca, proxy: r.proxy, sem: make(chan struct{}, 1)}
+	t := &Resolver{python: r.python, script: r.script, qjs: r.qjs, shipped: tmp, engine: "", cache: r.cache, ca: r.ca, proxy: r.proxy, sem: make(chan struct{}, 2)}
 	_, err = t.ask(ctx, map[string]any{"op": "version"})
 	t.Stop()
 	if err != nil {
 		return "", fmt.Errorf("the new version does not run here: %w", err)
 	}
-	r.sem <- struct{}{}
-	defer func() { <-r.sem }()
+	r.upd.Lock()
+	defer r.upd.Unlock()
+	for i := 0; i < cap(r.sem); i++ { // nobody asks meanwhile
+		r.sem <- struct{}{}
+		defer func() { <-r.sem }()
+	}
 	r.Stop()
 	os.RemoveAll(r.engine)
 	if err := os.Rename(tmp, r.engine); err != nil {

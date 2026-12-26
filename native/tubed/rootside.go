@@ -132,12 +132,23 @@ type soundScript struct {
 	up    bool      // the car's library works in the run now
 	vol   time.Time // it began to listen for the volume then
 	noVol bool      // that ended it once: not again, the sound comes first
+	kill  func()    // ends the one that runs
 }
 
 func (s *soundScript) line(b []byte) { s.omu.Lock(); s.out.Write(append(b, '\n')); s.omu.Unlock() }
 func (s *soundScript) tell(ev, text string) {
 	b, _ := json.Marshal(map[string]string{"ev": ev, "text": text, "error": text})
 	s.line(b)
+}
+
+// again ends a helper that hangs: send starts a new one.
+func (s *soundScript) again() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.in != nil && s.kill != nil {
+		log.Printf("car sound: the car's library hangs, ending it")
+		s.kill()
+	}
 }
 
 func (s *soundScript) send(b []byte) {
@@ -251,6 +262,7 @@ func (s *soundScript) startChild() (io.WriteCloser, io.ReadCloser, func() string
 	}
 	c.ExtraFiles = []*os.File{end} // descriptor 3
 	err = c.Start()
+	s.kill = func() { c.Process.Kill() }
 	end.Close()
 	if err != nil {
 		out.Close()
@@ -292,6 +304,7 @@ func (s *soundScript) startApart() (io.WriteCloser, io.ReadCloser, func() string
 	if b, err := exec.Command(run, append(args, s.args...)...).CombinedOutput(); err != nil {
 		return nil, nil, nil, fmt.Errorf("systemd-run: %v %.200s", err, strings.TrimSpace(string(b)))
 	}
+	s.kill = func() { exec.Command("systemctl", "kill", "-s", "KILL", unit).Run() }
 	ln.SetDeadline(time.Now().Add(5 * time.Second))
 	c, err := ln.Accept()
 	if err != nil {
@@ -334,7 +347,9 @@ func rootSide(cfg *Config, stdin io.Reader, stdout io.Writer, nft func(...string
 		if json.Unmarshal(sc.Bytes(), &m) != nil {
 			continue
 		}
-		if m.Op == "doors" {
+		if m.Op == "again" {
+			s.again()
+		} else if m.Op == "doors" {
 			d.Set(m.Doors)
 		} else {
 			s.send(append([]byte{}, sc.Bytes()...))
