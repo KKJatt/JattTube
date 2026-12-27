@@ -59,7 +59,8 @@ The car needs the MGU Store on it. The rest happens on its screen:
 1. Only while this repository is private, let the Store read it: on github.com install the
    [mgu-store GitHub App](https://github.com/apps/mgu-store) for this repository only. In the Store open
    Settings → **Accounts** → **Sign in with GitHub** and scan the code.
-2. **Sources → Add source**: type `owner/JattTube` and choose **Branch**, `main`.
+2. **Sources → Add source**: type this repository's name the way the top of its GitHub page shows it
+   (`owner/JattTube`) and choose **Branch**, `main`.
 3. Install **JattTube**. The player, the renderer and Python come along if they are missing.
 4. Restart the head unit.
 5. Internet: turn on the phone's hotspot, then in the Store Settings → **Wi-Fi** and pick the phone. On an iPhone turn
