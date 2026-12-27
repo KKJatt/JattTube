@@ -85,7 +85,7 @@ def lower(i, vid):
 
 def formats(h):
     v = 'bv[protocol=https][height<=%d]' % h    # with 60 pictures a second too: those videos have no other above 480p
-    a = 'ba[protocol=https][ext=m4a]'
+    a = 'ba[protocol=https][ext=m4a][acodec^=mp4a][audio_channels<=?2]'   # not Dolby: neither the car nor kk-ffmpeg takes it
     # H.264 first: the cheapest to decode on the head unit; then VP9; then the one 360p file with both
     return '/'.join([v + '[vcodec^=avc1]+' + a, v + '[vcodec^=vp9]+' + a, v + '[vcodec^=avc1]+ba[protocol=https]',
                      'b[protocol=https][ext=mp4]'])

@@ -753,12 +753,12 @@ mgu.run({
         /* ---------------- rows of our own in Settings ---------------- */
         ctx.settingsRow({
             label: 'About JattTube',
-            value: 'Version ' + (ctx.spec.version || '0.3.0'),
+            value: 'Version ' + (ctx.spec.version || '0.3.1'),
             open: () => cardSheet({
                 title: 'About JattTube',
                 heading: 'JattTube was made by KKJatt',
                 subtitle: 'USA Hummer H2 Edition  ·  Full-screen passenger YouTube for BMW MGU',
-                rows: [['CREATOR', 'KKJatt'], ['APP', 'JattTube'], ['VERSION', ctx.spec.version || '0.3.0']],
+                rows: [['CREATOR', 'KKJatt'], ['APP', 'JattTube'], ['VERSION', ctx.spec.version || '0.3.1']],
                 note: 'JattTube was made by KKJatt. Works parked or in motion with phone remote support.',
                 actions: [],
             }),

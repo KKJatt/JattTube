@@ -733,7 +733,12 @@ func (p *Player) run(ctx context.Context, gen int, it Item, at float64, r *Resol
 	}
 	p.cur, p.curAt = r, time.Now()
 	q := &p.queue[p.idx]
-	q.Title, q.Channel, q.Duration = r.Title, r.Channel, r.Duration
+	if q.Duration = r.Duration; r.Title != "" {
+		q.Title = r.Title
+	}
+	if r.Channel != "" { // yt-dlp does not always name it: the list's stays
+		q.Channel = r.Channel
+	}
 	var au string
 	if r.Audio != nil {
 		au = p.streams.Add(it.ID, true, r.Audio)

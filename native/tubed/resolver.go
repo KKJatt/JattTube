@@ -95,6 +95,7 @@ type Resolver struct {
 	verStr string
 	yt     *Innertube // nil: yt-dlp alone
 	left   leftover
+	hedge  time.Duration // the quick way (watch.go) has this long before the worker is asked too
 }
 
 // lookup is one on its way. wanted: someone else waits for it too.
@@ -125,12 +126,12 @@ func (r *Resolver) leftFor(req map[string]any) *Resolved {
 func NewResolver(cfg *Config, proxy string) *Resolver {
 	return &Resolver{python: cfg.Python, script: filepath.Join(cfg.Dir, "py/resolver.py"), qjs: filepath.Join(cfg.Dir, "kk-qjs"),
 		shipped: filepath.Join(cfg.Dir, "engine"), engine: filepath.Join(cfg.State, "engine"), cache: filepath.Join(cfg.State, "cache"),
-		ca: filepath.Join(cfg.Dir, "cacert.pem"), proxy: proxy, sem: make(chan struct{}, 2)}
+		ca: filepath.Join(cfg.Dir, "cacert.pem"), proxy: proxy, hedge: 2500 * time.Millisecond, sem: make(chan struct{}, 2)}
 }
 
 // another is a second worker with the same parts: a search does not wait for a video that YouTube is slow to give.
 func (r *Resolver) another() *Resolver {
-	return &Resolver{python: r.python, script: r.script, qjs: r.qjs, shipped: r.shipped, engine: r.engine, cache: r.cache, ca: r.ca, proxy: r.proxy, yt: r.yt, sem: make(chan struct{}, 2)}
+	return &Resolver{python: r.python, script: r.script, qjs: r.qjs, shipped: r.shipped, engine: r.engine, cache: r.cache, ca: r.ca, proxy: r.proxy, yt: r.yt, hedge: r.hedge, sem: make(chan struct{}, 2)}
 }
 
 func wheels(dir string) []string {
@@ -277,10 +278,10 @@ func (r *Resolver) ask(ctx context.Context, req map[string]any) (answer, error) 
 	}
 	ch := make(chan said, 1)
 	go func() {
-		a, err := r.once(ctx, req)
+		a, err := r.quickly(ctx, req)
 		if errors.Is(err, errStopped) && ctx.Err() == nil { // ended since the last request (the unit short of memory): a new one
 			log.Printf("resolver: the worker ended, starting it again")
-			a, err = r.once(ctx, req)
+			a, err = r.quickly(ctx, req)
 		}
 		if err == nil {
 			end(&a)

@@ -130,7 +130,7 @@ Tested on a computer:
 | Folder | What |
 |---|---|
 | `apps/kk_tube` | the car's screens |
-| `native/tubed` | the player, `kk-tubed` (Go; finds videos with yt-dlp, decodes with FFmpeg) |
+| `native/tubed` | the player, `kk-tubed` (Go; finds videos with one short request, else with yt-dlp; decodes with FFmpeg) |
 | `native/tool` | the player as the Store installs it; `native/build.sh` makes its programs |
 | `kit` | the app kit of [idrive7-apps](https://github.com/cauliflowermossgrape/idrive7-apps) (MIT), with video and full screen added |
 | `tests` | `gate_test.js`, `app_test.js`, `store_test.js`, `screen.js` (screenshots) |
