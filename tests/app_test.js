@@ -68,13 +68,13 @@ hu.start();
         hu.display._touch(1, x - 300, y); hu.display._touch(2, x - 100, y); hu.display._touch(3, x - 100, y); await wait(20);
         ok(last('seek') && last('seek').t > 200 && last('seek').t < 300, 'seek ' + JSON.stringify(last('seek'))); state(); await wait(20); await draw(); }
     // search: typed, sent, previews available in motion too
-    hu.display.onTab(1); await draw(); for (const k of ['key c', 'key a', 'key r', 'key Search']) await tap(k);
+    hu.display.onTab(2); await draw(); for (const k of ['key c', 'key a', 'key r', 'key Search']) await tap(k);
     ok(last('search').q === 'car', 'search'); say({ ev: 'results', n: last('search').n, q: 'car', items: Array.from({ length: 28 }, (_, i) => Object.assign({}, item, { id: 'vid' + (10000000 + i) })) });
     await wait(30); v = await draw(); await wait(20); ok(v.length === 1 && v[0].id === 2, 'previews'); ok(last('thumbs').ids.length === last('thumbs').cols * 2, 'one page of previews');
     await tap('pagedown'); await wait(20); ok(last('thumbs').ids[0] === 'vid' + (10000000 + last('thumbs').cols * 2), 'the next page'); ok(Array.isArray(last('thumbs').next), 'and the one after it');
     await tap('res0'); ok(last('open').item.id === last('thumbs').ids[0], 'a result opens');
     // the player goes away during a search: asked again by itself once it is back
-    hu.display.onTab(1); await draw(); await tap('new'); for (const k of ['key d', 'key Search']) await tap(k);
+    hu.display.onTab(2); await draw(); await tap('new'); for (const k of ['key d', 'key Search']) await tap(k);
     { const n1 = last('search').n; got.length = 0; sock.destroy(); for (let i = 0; i < 60 && !last('search'); i++) await wait(100);
         ok(last('search') && last('search').q === 'd' && last('search').n > n1, 'the search is asked again'); }
     say({ ev: 'results', n: last('search').n, q: 'd', items: [], error: 'YouTube cannot be reached' }); state(); await wait(20); await draw();
@@ -88,12 +88,12 @@ hu.start();
     await tap('hint cars and coffee'); ok(last('search') && last('search').q === 'cars and coffee', 'a tap searches');
     say({ ev: 'results', n: last('search').n, q: 'x', items: [] }); await wait(20); await draw(); await tap('new');
     // more results after the first ones; an old answer changes nothing
-    { const s = async () => { hu.display.onTab(1); await draw(); if (keys().indexOf('new') >= 0) await tap('new'); for (const k of ['key e', 'key Search']) await tap(k); return last('search').n; };
+    { const s = async () => { hu.display.onTab(2); await draw(); if (keys().indexOf('new') >= 0) await tap('new'); for (const k of ['key e', 'key Search']) await tap(k); return last('search').n; };
         const n1 = await s(), l = (k) => Array.from({ length: k }, (_, i) => Object.assign({}, item, { id: 'mor' + (10000000 + i) }));
         say({ ev: 'results', n: n1, q: 'e', items: l(12), more: true }); await wait(20); await draw(); ok(keys().indexOf('res0') >= 0, 'the first results are there at once');
         say({ ev: 'results', n: n1, q: 'e', items: l(28) }); await wait(20); await draw(); await tap('pagedown'); await wait(20); ok(last('thumbs').ids[0] === 'mor' + (10000000 + last('thumbs').cols * 2), 'and the rest after'); }
     // sound: a tap in the player, at once, no way through the car's settings
-    state(); hu.display.onTab(0); await wait(20); await draw(); if (keys().indexOf('sound') < 0) { hu.display._touch(1, 700, -30); hu.display._touch(3, 700, -30); await draw(); }
+    state(); hu.display.onTab(1); await wait(20); await draw(); if (keys().indexOf('sound') < 0) { hu.display._touch(1, 700, -30); hu.display._touch(3, 700, -30); await draw(); }
     await tap('sound'); await wait(20); ok(last('set').sound === 'off', 'off'); await tap('sound'); await wait(20); ok(last('set').sound === 'auto', 'and on'); ok(keys().indexOf('vol+') >= 0, 'the volume without the car');
     state({ car: true, state: 'paused' }); await wait(20); await draw(); ok(keys().indexOf('sound') >= 0 && keys().indexOf('vol+') < 0, "the car's knob is the volume");
     // Hide car bars: off by default; on: the whole screen while a video runs, back on a tap, a pause, a touch on the car's own strips
@@ -107,7 +107,7 @@ hu.start();
         hu.display._touch(1, 700, 200); hu.display._touch(3, 700, 200); await wait(20); await draw(); await draw(); ok(box() === BARS && keys().indexOf('sound') >= 0, 'a tap: the bars and the controls are back');
         await later(6000); ok(box() === ALL, 'and go again'); state({ state: 'paused' }); await wait(20); await draw(); await draw(); ok(box() === BARS, 'paused: back');
         await later(6000); ok(box() === ALL, 'playing on'); hu.display.gpu.emit('closed'); await draw(); await draw(); ok(box() === BARS, "the car's own strip touched: back");
-        await later(6000); hu.display.onTab(1); await draw(); await draw(); ok(box() === BARS, 'other pages keep the bars'); hu.display.onTab(0); await later(6000);
+        await later(6000); hu.display.onTab(2); await draw(); await draw(); ok(box() === BARS, 'other pages keep the bars'); hu.display.onTab(1); await later(6000);
         // the question mark in Settings
         hu.display.openSheet(hu.settingsSheet ? hu.settingsSheet() : require('../kit/runtime/sheet').listSheet(sz, 'Settings')); await wait(20); await draw(); ok(box() === BARS, 'Settings keep the bars');
         const q = hu.display.sheetTargets.filter((x) => x.help); ok(q.length === 4, 'question marks'); hu.display._touch(1, q[2].x + 32, q[2].y + 20); hu.display._touch(3, q[2].x + 32, q[2].y + 20); await wait(40);
@@ -121,17 +121,36 @@ hu.start();
                 hu.display._touch(1, 1480, 76); hu.display._touch(3, 1480, 76); await wait(40); ok(hu.display.sheet === sh && !sh.child && !sh.open, 'Back from ' + sh.rows()[i].label); }
             ok(pages >= 7, 'pages with Back: ' + pages); }
         hu.display.closeSheet(); Date.now = real; state({ state: 'paused' }); await wait(20); await draw(); }
+    // Home: signed out, a code, signed in, the videos, signed out again
+    { const acc = (m) => say(Object.assign({ ev: 'account', state: 'out', why: '' }, m)), vids = (k, id) => Array.from({ length: k }, (_, i) => Object.assign({}, item, { id: id + (10000000 + i) })), see = async () => { await wait(20); await draw(); };
+        state(); got.length = 0; acc({}); hu.display.onTab(0); await see(); ok(keys().join() === 'signin' && !last('home'), 'only a way to sign in: ' + keys());
+        await tap('signin'); await wait(20); ok(last('signin'), 'a code is asked for'); acc({ state: 'asking' }); await see(); ok(keys().join() === 'signcancel', 'on its way');
+        acc({ state: 'code', code: 'ABC-DEF-GHJK', at: 'https://www.google.com/device', qr: 'https://www.google.com/device?user_code=ABC-DEF-GHJK', left: 1795 }); await see(); ok(keys().join() === 'signin,signcancel', 'the code, a new one, or not at all: ' + keys());
+        got.length = 0; await tap('signin'); await tap('signcancel'); ok(last('signin') && last('signcancel'), 'both do something');
+        acc({ why: 'The code ran out.' }); await see(); ok(keys().join() === 'signin', 'and again');
+        got.length = 0; acc({ state: 'in' }); await wait(20); ok(last('home') && !last('home').fresh, 'approved: the videos come by themselves'); await see(); ok(keys().indexOf('res0') < 0, 'not yet');
+        say({ ev: 'home', n: last('home').n - 1, items: vids(3, 'old') }); await see(); ok(keys().indexOf('res0') < 0, 'an old answer changes nothing');
+        say({ ev: 'home', n: last('home').n, items: vids(33, 'rec') }); await see(); await wait(20); ok(keys().indexOf('res0') >= 0 && last('thumbs').ids[0] === 'rec10000000', 'the videos and their previews');
+        const per = last('thumbs').ids.length; await tap('pagedown'); await see(); await wait(20); ok(last('thumbs').ids[0] === 'rec' + (10000000 + per), 'the next page');
+        { const q = hu.display.pageTargets.find((x) => x.key === 'res1'); hu.display._touch(1, q.x + q.w - 20, q.y + 20); hu.display._touch(3, q.x + q.w - 20, q.y + 20); await wait(20); ok(last('add') && last('add').item.id === 'rec' + (10000001 + per) && !last('open'), 'the plus adds to the queue'); }
+        await tap('res0'); ok(last('open').item.id === 'rec' + (10000000 + per), 'a tap plays'); await see(); ok(keys().indexOf('res0') < 0, 'and shows the player');
+        got.length = 0; hu.display.onTab(0); await see(); ok(keys().indexOf('res0') >= 0, 'back on Home: still there, no waiting'); say({ ev: 'home', n: last('home').n, items: vids(33, 'rec') }); await see(); await wait(20); ok(!last('thumbs') || last('thumbs').ids[0] === 'rec' + (10000000 + per), 'on the same page');
+        hu.display.onTab(2); await see(); hu.display.onTab(0); await see();
+        got.length = 0; await tap('refresh'); await wait(20); ok(last('home').fresh === true, 'fresh ones'); say({ ev: 'home', n: last('home').n, items: [], error: 'YouTube cannot be reached' }); await see(); ok(keys().indexOf('res0') < 0 && keys().indexOf('refresh') >= 0, 'an error, and a way on');
+        await tap('Sign out'); await wait(20); ok(!last('signout'), 'one tap is not enough'); await see(); await tap('Confirm'); await wait(20); ok(last('signout'), 'the second signs out'); acc({}); await see(); ok(keys().join() === 'signin', 'nothing of it is left');
+        // a new drive begins on Home for somebody signed in, on the first page for everybody else
+        state({ state: 'idle', item: null }); hu.display.onTab(2); acc({ state: 'in' }); await wait(20); got.length = 0; say({ ev: 'fresh' }); await wait(20); ok(last('home'), 'signed in: Home'); acc({}); await wait(20); say({ ev: 'fresh' }); await see(); ok(keys().indexOf('Search YouTube') >= 0, 'else the first page'); state({ state: 'paused' }); }
     // the QR code: asked for, drawn, and the video comes up when it is started from the phone
-    got.length = 0; hu.display.onTab(3); await wait(20); await draw(); ok(last('page'), 'the page is asked for');
+    got.length = 0; hu.display.onTab(4); await wait(20); await draw(); ok(last('page'), 'the page is asked for');
     say({ ev: 'page', urls: ['http://192.168.43.7:8470/#0123456789abcdef0123456789abcdef', 'http://172.16.222.97:8472/#0123456789abcdef0123456789abcdef'], why: '' }); await wait(20); await draw(); await tap('other');
     say({ ev: 'show' }); await wait(20); await draw(); ok(keys().indexOf('play') >= 0, 'started from the phone: the player shows');
-    hu.display.onTab(3); say({ ev: 'page', urls: [], why: "The MGU Store's own phone page is on." }); await wait(20); await draw(); ok(keys().indexOf('other') < 0, 'no code, and why');
+    hu.display.onTab(4); say({ ev: 'page', urls: [], why: "The MGU Store's own phone page is on." }); await wait(20); await draw(); ok(keys().indexOf('other') < 0, 'no code, and why');
     // ten seconds back and on: taps add up to one jump
-    { const seeks = () => got.filter((m) => m.op === 'seek'); hu.display.onTab(0); state({ state: 'paused', pos: 100 }); await wait(20); await draw(); got.length = 0;
+    { const seeks = () => got.filter((m) => m.op === 'seek'); hu.display.onTab(1); state({ state: 'paused', pos: 100 }); await wait(20); await draw(); got.length = 0;
         await tap('on10'); await tap('on10'); await tap('on10'); ok(seeks().length === 0, 'not yet'); await wait(500); ok(seeks().length === 1 && Math.round(seeks()[0].t) === 130, 'on ' + JSON.stringify(seeks()));
         state({ state: 'paused', pos: 4 }); await wait(20); await draw(); got.length = 0; await tap('back10'); await wait(500); ok(seeks().length === 1 && seeks()[0].t === 0, 'not before the start');
         // two taps on the picture's right side
-        state({ state: 'playing', pos: 50 }); await wait(20); hu.display.onTab(1); hu.display.onTab(0); await draw(); got.length = 0; const T = (x) => { hu.display._touch(1, x, 200); hu.display._touch(3, x, 200); };
+        state({ state: 'playing', pos: 50 }); await wait(20); hu.display.onTab(2); hu.display.onTab(1); await draw(); got.length = 0; const T = (x) => { hu.display._touch(1, x, 200); hu.display._touch(3, x, 200); };
         T(1400); await wait(60); T(1400); await wait(600); ok(seeks().length === 1 && seeks()[0].t > 59 && seeks()[0].t < 62, 'double tap ' + JSON.stringify(seeks()));
         state({ state: 'playing', pos: 50 }); await wait(20); got.length = 0; T(800); await wait(60); T(800); await wait(600); ok(seeks().length === 0, 'the middle: only the controls');
         // the finger still on the bar when the next video begins, or the player goes: nothing hangs
@@ -139,24 +158,24 @@ hu.start();
         let [x, y] = await bar(); got.length = 0; hu.display._touch(1, x - 300, y); state({ item: Object.assign({}, item, { id: 'otherother1' }), duration: 0, state: 'loading' }); await wait(20); await draw(); hu.display._touch(3, x - 300, y); await wait(20);
         ok(seeks().length === 0, 'not in another video'); const real = Date.now; Date.now = () => real() + 9000; state(); await wait(20); await draw(); await draw(); ok(keys().length === 0, 'and the controls go away again ' + keys()); Date.now = real;
         // a pause while it loads shows at once
-        state({ state: 'loading', want: true }); await wait(20); hu.display.onTab(0); await draw(); if (keys().indexOf('pause') < 0) { T(800); await draw(); } ok(keys().indexOf('pause') >= 0, 'loading: pause'); state({ state: 'loading', want: false }); await wait(20); await draw(); ok(keys().indexOf('play') >= 0, 'paused meanwhile: play'); }
+        state({ state: 'loading', want: true }); await wait(20); hu.display.onTab(1); await draw(); if (keys().indexOf('pause') < 0) { T(800); await draw(); } ok(keys().indexOf('pause') >= 0, 'loading: pause'); state({ state: 'loading', want: false }); await wait(20); await draw(); ok(keys().indexOf('play') >= 0, 'paused meanwhile: play'); }
     // the start page goes on with the last video
-    say({ ev: 'state', p: { state: 'idle', item: null, index: -1, count: 0 }, phones: [], online: true, last: { title: 'A long drive through the mountains with a title that does not fit at all', channel: 'C', at: 300 } }); await wait(20); hu.display.onTab(0); await draw(); await tap('resume'); ok(last('resume'), 'continue');
+    say({ ev: 'state', p: { state: 'idle', item: null, index: -1, count: 0 }, phones: [], online: true, last: { title: 'A long drive through the mountains with a title that does not fit at all', channel: 'C', at: 300 } }); await wait(20); hu.display.onTab(1); await draw(); await tap('resume'); ok(last('resume'), 'continue');
     // the car was off: the first page, and nothing of the last drive is left on Search
-    hu.display.onTab(1); await draw(); if (keys().indexOf('new') >= 0) await tap('new'); await tap('key c'); say({ ev: 'fresh' }); await wait(20); await draw(); ok(keys().indexOf('resume') >= 0, 'a new drive begins on the first page');
-    got.length = 0; hu.display.onTab(1); await draw(); await tap('key Search'); ok(!last('search'), 'nothing typed is left'); hu.display.onTab(0); await draw();
+    hu.display.onTab(2); await draw(); if (keys().indexOf('new') >= 0) await tap('new'); await tap('key c'); say({ ev: 'fresh' }); await wait(20); await draw(); ok(keys().indexOf('resume') >= 0, 'a new drive begins on the first page');
+    got.length = 0; hu.display.onTab(2); await draw(); await tap('key Search'); ok(!last('search'), 'nothing typed is left'); hu.display.onTab(1); await draw();
     state({ item: null, state: 'idle' }); await wait(20); await draw(); ok(keys().indexOf('resume') < 0, 'nothing to go on with');
     // the queue opens where it plays; the one that plays is not begun again
-    say({ ev: 'queue', items: Array.from({ length: 30 }, () => item) }); state({ index: 20, count: 30 }); await wait(20); hu.display.onTab(2); await draw(); ok(keys().indexOf('q20') >= 0 && keys().indexOf('q0') < 0, 'the queue at 20: ' + keys());
-    got.length = 0; await tap('q20'); ok(!last('jump'), 'it plays on'); hu.display.onTab(2); await draw(); await tap('q21'); ok(last('jump').i === 21 && last('jump').id === item.id, 'another one is begun');
+    say({ ev: 'queue', items: Array.from({ length: 30 }, () => item) }); state({ index: 20, count: 30 }); await wait(20); hu.display.onTab(3); await draw(); ok(keys().indexOf('q20') >= 0 && keys().indexOf('q0') < 0, 'the queue at 20: ' + keys());
+    got.length = 0; await tap('q20'); ok(!last('jump'), 'it plays on'); hu.display.onTab(3); await draw(); await tap('q21'); ok(last('jump').i === 21 && last('jump').id === item.id, 'another one is begun');
     // a page that stands still is not drawn all the time
-    { state({ state: 'paused' }); hu.display.onTab(3); await wait(150); await draw(); let k = 0; const image = hu.ctx.ui.image; hu.ctx.ui.image = (a, b) => { k++; return image.call(hu.ctx.ui, a, b); };
+    { state({ state: 'paused' }); hu.display.onTab(4); await wait(150); await draw(); let k = 0; const image = hu.ctx.ui.image; hu.ctx.ui.image = (a, b) => { k++; return image.call(hu.ctx.ui, a, b); };
         for (const end = Date.now() + 1000; Date.now() < end;) { await hu.loopFn(); await wait(10); } hu.ctx.ui.image = image; ok(k >= 4 && k < 40, 'drawn ' + k + ' times a second'); }
     // every page draws cleanly
     say({ ev: 'queue', items: Array.from({ length: 30 }, () => item) }); state(); await wait(20);
     for (const i of [0, 1, 2, 3]) { hu.display.onTab(i); await draw(); n++; }
-    say({ ev: 'code', code: '123456789012' }); hu.display.onTab(3); await wait(20); await draw();
-    state({ item: null, state: 'idle' }); await wait(20); hu.display.onTab(0); await draw();
+    say({ ev: 'code', code: '123456789012' }); hu.display.onTab(4); await wait(20); await draw();
+    state({ item: null, state: 'idle' }); await wait(20); hu.display.onTab(1); await draw();
     sock.destroy(); await wait(50); for (const i of [0, 1, 2, 3]) { hu.display.onTab(i); await draw(); }
     ok(errors.length === 0, 'errors: ' + errors.join());
     console.log('app: ' + n + ' checks passed'); process.exit(0);

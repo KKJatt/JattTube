@@ -25,6 +25,8 @@ type Config struct {
 	OEmbed   string `json:"oembed"`
 	Suggest  string `json:"suggest"`
 	Lists    string `json:"lists"`   // tests: another place for searches (innertube.go)
+	Web      string `json:"web"`     // tests: another place to sign in (account.go)
+	Revoke   string `json:"revoke"`  // and out
 	Node     string `json:"node"`    // the unit's: runs carsound.js
 	Media    string `json:"media"`   // sound files the car's player reads: it is another user
 	Uplink   string `json:"uplink"`  // mgu-uplink's word on what is connected
@@ -38,7 +40,7 @@ func defaults() *Config {
 		Video: "/dev/shm/mgu-video-kktube", Sheet: "/dev/shm/mgu-video-kktube-sheet",
 		Lounge: "https://www.youtube.com/api/lounge", Name: "BMW", Thumbs: "https://i.ytimg.com/vi/", OEmbed: "https://www.youtube.com/oembed",
 		Suggest: "https://suggestqueries.google.com/complete/search",
-		Lists:   "https://www.youtube.com/youtubei/v1/", Node: "/usr/bin/node", Media: "/var/opt/kk-tubed/media", Uplink: "/run/mgu-uplink/status.json", CarWifi: "wlan_bridge",
+		Lists:   "https://www.youtube.com/youtubei/v1/", Web: "https://www.youtube.com/", Revoke: "https://oauth2.googleapis.com/revoke", Node: "/usr/bin/node", Media: "/var/opt/kk-tubed/media", Uplink: "/run/mgu-uplink/status.json", CarWifi: "wlan_bridge",
 	}
 }
 

@@ -7,6 +7,7 @@ YouTube on the centre screen of a BMW with iDrive 8 (iDrive 7 too), for the
 - **Autoplay:** when the queue ends, YouTube's mix for the last video goes on by itself. Settings → **Autoplay** turns it off.
 - **Sound by itself:** the video's sound comes out of the car's own player when a video plays, without Bluetooth, CarPlay
   or a trip to the car's audio menu. It takes over from whatever plays, CarPlay and Bluetooth too. **Sound: On/Off** in the player is the only switch.
+- **Home:** sign in to YouTube once and it shows your recommended videos, like the YouTube app. Without signing in everything else works the same.
 - **Phone as the remote:** scan the QR code with the phone's camera and pick videos on the page that opens. The phone's own
   YouTube app works too, with a TV code.
 
@@ -26,6 +27,22 @@ A normal video is 16:9 and the screen is much wider. **Size** (tap the video) sw
 - **Zoom**: a third larger; takes the black bars off most films
 - **Fill**: reaches both sides, cuts off the top and bottom
 
+## Home: your recommended videos
+
+1. JattTube → **Home** → **Sign in to YouTube**.
+2. Scan the QR code with any phone and approve it. Google calls JattTube "YouTube on TV" there, because it signs in the way a TV does.
+3. No scan? Open the address on the screen on any phone or computer and type the code. **Get a new code** makes another one.
+
+The videos then show by themselves, and Home is the first page from the next start on. JattTube uses the sign-in for this page only:
+searches and videos stay without an account, so what is watched in the car does not change the recommendations.
+There are no Subscriptions, Watch later, History or playlists.
+
+The sign-in is kept in one file on the car that only the player can read (`/var/opt/kk-tubed/state/account.json`). It is never in
+this repository, the log or the app. **Sign out** on Home (tap twice) deletes it and tells Google to end it. Without internet at that
+moment, or with the car out of reach, end it at [myaccount.google.com/permissions](https://myaccount.google.com/permissions).
+
+![Signing in](docs/signin.png)
+
 ## Hide car bars (iDrive 8 only)
 
 Settings → **Hide car bars** (on from the start, like Picture size **Fill**; the **?** beside it explains it) gives a playing video the whole screen, over the
@@ -39,7 +56,7 @@ covered: a tap there goes to the car, and the bars come back. On iDrive 7 a play
 
 The car needs the MGU Store on it. The rest happens on its screen:
 
-1. This repository is private, so let the Store read it: on github.com install the
+1. Only while this repository is private, let the Store read it: on github.com install the
    [mgu-store GitHub App](https://github.com/apps/mgu-store) for this repository only. In the Store open
    Settings → **Accounts** → **Sign in with GitHub** and scan the code.
 2. **Sources → Add source**: type `owner/JattTube` and choose **Branch**, `main`.
@@ -73,6 +90,8 @@ Video playback and on-screen search stay active whether parked or in motion so p
 - **No sound:** the video says why at its top, and asks the car again by itself. In the first 3 minutes after the screen starts it
   waits on purpose. Settings → **Sound check** has the whole story for a photo.
 - **The QR code says the Store's page is on:** the Store's own phone page uses the same door. Turn it off in the Store.
+- **Home says something went wrong:** Settings → **Connection check** has a line "YouTube account". An account with its watch history
+  turned off gets no recommendations from YouTube.
 - **Lips and voice do not match:** Settings, **Sound and picture timing**. It changes at once, while a video plays.
 - **The picture gets less sharp:** the connection is weak; it goes back up by itself. 1080p takes about 5 Mbit/s.
 - Live streams and videos that need a signed-in account do not play.
@@ -91,7 +110,9 @@ Tested on a computer:
 - the sound against a stand-in for the car's player (`tests/fakecar.js`), and the QR code read from a screenshot and used in
   a phone's browser
 
-**Not tested:** anything in a car, above all the sound output and how fast the head unit decodes.
+- signing in against the real YouTube up to the code, and reading its real pages for TVs; the rest against a stand-in
+
+**Not tested:** approving a sign-in with a real account, and anything in a car, above all the sound output and how fast the head unit decodes.
 
 ## What it does in the car
 

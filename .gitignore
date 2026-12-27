@@ -5,3 +5,5 @@ oap-sdk/
 *.log
 __pycache__/
 .DS_Store
+# a login belongs on the car only
+account.json*

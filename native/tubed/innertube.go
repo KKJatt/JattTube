@@ -243,7 +243,9 @@ func videos(v any, l []Item) []Item {
 		case map[string]any:
 			keys := make([]string, 0, len(x))
 			for k := range x {
-				keys = append(keys, k)
+				if !strings.HasPrefix(k, "adSlot") && !strings.HasPrefix(k, "promoted") {
+					keys = append(keys, k)
+				}
 			}
 			sort.Strings(keys)
 			for _, k := range keys {
@@ -264,6 +266,8 @@ func videos(v any, l []Item) []Item {
 					it = Item{ID: text(r, "contentId"), Title: words(dig(md, "title")),
 						Channel: words(dig(md, "metadata", "contentMetadataViewModel", "metadataRows", "0", "metadataParts", "0", "text"))}
 					badge(dig(r, "contentImage"), &it)
+				case "tileRenderer":
+					it = tile(r)
 				default:
 					walk(r)
 					continue
@@ -277,6 +281,56 @@ func videos(v any, l []Item) []Item {
 	}
 	walk(v)
 	return l
+}
+
+// tile is a video on YouTube's pages for televisions; other kinds of tiles come back without an ID.
+func tile(r any) (it Item) {
+	if k := text(r, "contentType"); k != "" && k != "TILE_CONTENT_TYPE_VIDEO" || dig(r, "onSelectCommand", "reelWatchEndpoint") != nil {
+		return
+	}
+	var md any
+	short := false
+	var walk func(v any)
+	walk = func(v any) {
+		switch x := v.(type) {
+		case []any:
+			for _, e := range x {
+				walk(e)
+			}
+		case map[string]any:
+			if m, ok := x["tileMetadataRenderer"]; ok && md == nil {
+				md = m // large tiles have it in their header
+			}
+			if o, ok := x["thumbnailOverlayTimeStatusRenderer"]; ok && it.Duration == 0 {
+				it.Duration = seconds(words(dig(o, "text")))
+			}
+			switch s, _ := x["style"].(string); {
+			case s == "SHORTS":
+				short = true
+			case s == "LIVE", s == "UPCOMING", strings.HasSuffix(s, "_LIVE_NOW"), strings.HasSuffix(s, "_MEMBERS_ONLY"):
+				it.Live = true // not to be played here either way
+			}
+			for _, e := range x {
+				walk(e)
+			}
+		}
+	}
+	walk(dig(r, "metadata"))
+	walk(dig(r, "header"))
+	if short {
+		return Item{}
+	}
+	if it.ID = text(r, "contentId"); it.ID == "" {
+		it.ID = text(r, "onSelectCommand", "watchEndpoint", "videoId")
+	}
+	it.Title = words(dig(md, "title"))
+	parts, _ := dig(md, "lines", "0", "lineRenderer", "items").([]any)
+	for _, p := range parts {
+		if it.Channel = strings.TrimSpace(words(dig(p, "lineItemRenderer", "text"))); it.Channel != "" {
+			break
+		}
+	}
+	return
 }
 
 // badge reads the length, or LIVE, on a picture.

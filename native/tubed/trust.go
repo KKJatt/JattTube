@@ -21,7 +21,7 @@ import (
 const clockRoom = 14 * 24 * time.Hour
 
 // built: this program is not older than this, so a clock before it is wrong. Move it on with a release.
-var built = time.Date(2026, 12, 25, 0, 0, 0, 0, time.UTC)
+var built = time.Date(2026, 12, 27, 0, 0, 0, 0, time.UTC)
 
 func authorities() *x509.CertPool {
 	pool, err := x509.SystemCertPool()

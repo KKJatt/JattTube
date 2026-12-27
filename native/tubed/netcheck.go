@@ -64,6 +64,14 @@ func (s *Server) netCheck(ctx context.Context, say func(string)) {
 		}
 		return fmt.Sprintf("%d results", len(l)), err
 	})
+	step("YouTube account", 60*time.Second, func(c context.Context) (string, error) {
+		if !s.acc.SignedIn() {
+			_, err := s.acc.apps(c)
+			return "not signed in. Signing in is possible", err
+		}
+		l, err := s.acc.Home(c, true)
+		return fmt.Sprintf("signed in, %d recommended videos", len(l)), err
+	})
 	step("Video", 60*time.Second, func(c context.Context) (string, error) {
 		r, err := s.find.Resolve(c, "jNQXAC9IVRw", 360, 0) // YouTube's first video
 		if err != nil {

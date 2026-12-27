@@ -26,6 +26,7 @@ type Server struct {
 	res    *Resolver
 	find   *Resolver // searches
 	yt     *Innertube
+	acc    *Account
 	check  func() // ends the connection check that runs
 	gate   *Gate
 	thumbs *Thumbs
@@ -139,6 +140,7 @@ type request struct {
 	Sound  string   `json:"sound"`
 	Lip    *int     `json:"lip"`
 	Auto   string   `json:"auto"` // autoplay: on, off
+	Fresh  bool     `json:"fresh"`
 }
 
 func (s *Server) event(kind string) {
@@ -287,6 +289,9 @@ func (s *Server) serve(c *conn) {
 	s.send(c, map[string]any{"ev": "hello", "version": version, "engine": s.res.Version()})
 	s.send(c, s.state())
 	s.send(c, map[string]any{"ev": "queue", "items": s.p.Queue()})
+	if s.acc != nil {
+		s.send(c, s.acc.said())
+	}
 	sc := bufio.NewScanner(c.c)
 	sc.Buffer(make([]byte, 16<<10), 1<<20)
 	for sc.Scan() {
@@ -315,6 +320,29 @@ func (s *Server) do(c *conn, r request) {
 			}
 			s.send(c, m)
 		})
+		return
+	case "home":
+		async(func() {
+			l, err := s.acc.Home(bg, r.Fresh)
+			m := map[string]any{"ev": "home", "n": r.N, "items": append([]Item{}, l...)}
+			if err != nil {
+				log.Printf("Home: %v", err)
+				m["error"] = plain(err)
+			}
+			s.send(c, m)
+		})
+		return
+	case "signin":
+		cancel()
+		s.acc.SignIn()
+		return
+	case "signcancel":
+		cancel()
+		s.acc.Cancel()
+		return
+	case "signout":
+		cancel()
+		s.acc.SignOut()
 		return
 	case "suggest":
 		async(func() {
@@ -443,6 +471,13 @@ func (s *Server) do(c *conn, r request) {
 func (s *Server) warm() {
 	s.p.car.Warm()
 	go s.res.Warm()
+	if s.acc != nil && s.acc.SignedIn() {
+		go func() { // Home is there when it is opened
+			ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+			defer cancel()
+			s.acc.Home(ctx, false)
+		}()
+	}
 	if s.yt != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()

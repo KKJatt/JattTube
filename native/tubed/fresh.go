@@ -41,6 +41,10 @@ func (s *Server) newDrive(d *drive, now time.Time) {
 		log.Printf("the unit slept %v: a fresh start", (z - d.slept).Round(time.Second))
 		d.slept = z
 		s.fresh()
+		if s.acc != nil {
+			s.acc.Old()
+			s.acc.Cancel() // nobody holds that code any more
+		}
 		s.send(nil, map[string]any{"ev": "fresh"})
 		s.l.Again()
 		s.mu.Lock()

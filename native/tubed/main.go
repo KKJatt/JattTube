@@ -18,7 +18,7 @@ import (
 	"syscall"
 )
 
-const version = "0.2.3" // always the app's own number
+const version = "0.3.0" // always the app's own number
 
 func gid(name string) int {
 	g, err := user.LookupGroup(name)
@@ -166,6 +166,8 @@ func main() {
 	l := NewLounge(cfg, n, p)
 	s := &Server{cfg: cfg, net: n, p: p, l: l, res: res, find: res.another(), yt: yt, gate: gate, sink: sink, conns: map[*conn]bool{}, saved: prefs{Volume: 100},
 		thumbs: &Thumbs{n: n, host: cfg.Thumbs, gate: gate, out: sheet, cache: map[string]*image.YCbCr{}}}
+	s.acc = NewAccount(n.Client, cfg)
+	s.acc.changed = func() { s.send(nil, s.acc.said()) }
 	readJSON(filepath.Join(cfg.State, "prefs.json"), &s.saved)
 	s.readLast()
 	p.streams.Expect(float64(s.saved.Speed) * 1000)

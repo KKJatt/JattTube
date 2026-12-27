@@ -3,7 +3,7 @@
  * JattTube - YouTube on the centre screen for passengers, parked or in motion.
  * JattTube was made by KKJatt.
  *
- * Pages: Player (the video over the whole screen, controls on a tap; USA + Yellow Hummer H2 JATTTUBE splash when idle),
+ * Pages: Home (what YouTube recommends, once signed in with a code on a phone), Player (the video over the whole screen, controls on a tap; USA + Yellow Hummer H2 JATTTUBE splash when idle),
  * Search (keyboard, results with previews), Queue, Phone (a QR code that opens JattTube's own page on a phone, and a TV
  * code for the YouTube app: either is then the remote). kk-tubed (native/tubed) finds, decodes and plays; this app shows its frames (renderer op VIDEO).
  */
@@ -19,8 +19,8 @@ const { clean: cleanText, time, wrap: wrapText } = require('./text');
 
 const W = 1600, H = 520;
 const VIDEO = 1, SHEET = 2;
-const TABS = ['Player', 'Search', 'Queue', 'Phone'];
-const PLAYER = 0, SEARCH = 1, QUEUE = 2, PHONE = 3;
+const TABS = ['Home', 'Player', 'Search', 'Queue', 'Phone'];
+const HOME = 0, PLAYER = 1, SEARCH = 2, QUEUE = 3, PHONE = 4;
 const HUD_MS = 5000;
 const TH = { w: 280, h: 158, px: 294, py: 220, rows: 2, k: 0.9, y: 120 };
 const SIZES = ['fit', 'zoom', 'fill'], SIZE_NAMES = { fit: 'Fit', zoom: 'Zoom', fill: 'Fill' };
@@ -39,6 +39,8 @@ mgu.run({
         let queueY = 0, queueShow = false;
         let code = '', codeT = 0, codeError = '', codeBusy = false;
         let calmOf = '', calmT = 0;
+        let acc = null, accT = 0, begun = false;                        // the YouTube account, as the player last told
+        let home = [], homeAt = 0, homePage = 0, homeError = '', homeBusy = false, homeT = 0, homeN = 0;
         let dirty = true, drawnT = 0, moving = false, placeWas = null;   // see the loop: a page is drawn again when something changed
         let skipTo = null, skipT = null, skipId = '', skipBy = 0, tapT = 0;
         let quietT = 0, page = { urls: [], why: '' }, pageT = 0, pageAt = 0, qrOf = '', qrCode = null;
@@ -64,11 +66,13 @@ mgu.run({
             if (busy) { busyT = Date.now(); askSearch(++asked); }
             codeBusy = false; codeT = 0; // an answer on its way was lost with the connection
             if (tab === PHONE) { wantCode(); wantPage(); }
+            if (homeBusy) askHome(false);
         });
         // the car was off meanwhile: the first page, nothing left of the last drive
         c.on('fresh', () => {
             asked++; query = ''; keyboard = true; busy = false; results = []; resPage = 0; resError = ''; sheetFor = ''; added = {}; queueY = 0;
-            go(PLAYER);
+            home = []; homeError = ''; homeBusy = false; homeN++;
+            go(first());
         });
         settings.onChange((k) => { redraw(); if (k === 'quality' || k === 'soundon' || k === 'autoplay' || k === 'lip') push(); });
 
@@ -76,9 +80,12 @@ mgu.run({
             if (i === QUEUE && tab !== QUEUE) queueShow = true;
             tab = i; hudT = Date.now(); scrub = null; redraw();
             if (i === PHONE) { wantCode(); wantPage(); }
+            if (i === HOME && acc && acc.state === 'in') askHome(false);
             beat();
         };
-        ctx.onTab((i) => go(i));
+        /** the page to begin with: somebody signed in for the recommendations */
+        const first = () => (acc && acc.state === 'in' ? HOME : PLAYER);
+        ctx.onTab((i) => { begun = true; go(i); });
 
         /* ---------------- drawing helpers ---------------- */
         const B = { font: 'bold' }, L = { font: 'label' };
@@ -342,38 +349,27 @@ mgu.run({
             sounds(cv, t, p.car ? 1200 : 1100, 415);
         };
 
-        const drawSearch = (cv, t) => {
-            searchLate();
-            const S = t.sel || t.accent, k = TH.k, side = sides(cv);
+        /** how many cards fit; sets cols and gridX */
+        const measure = (cv) => {
+            const k = TH.k, side = sides(cv);
             cols = Math.min(7, Math.floor((side.r - side.l + (TH.px - TH.w) * k) / (TH.px * k)));
-            const per = cols * TH.rows, sw = ((cols - 1) * TH.px + TH.w) * k, sh = ((TH.rows - 1) * TH.py + TH.h) * k;
+            const sw = ((cols - 1) * TH.px + TH.w) * k;
             gridX = (side.l + side.r - sw) / 2;
-            const pages = Math.max(1, Math.ceil(results.length / per)), left = gridX, right = gridX + sw;
-            resPage = Math.min(resPage, pages - 1);
-            const paged = !keyboard && !busy && pages > 1, fw = keyboard ? sw : sw - 210 - (paged ? 330 : 0);
-            cv.roundRect(left, 54, fw, 54, 10, '#ffffff14');
-            cv.strokeRoundRect(left, 54, fw, 54, 10, 1.5, keyboard ? S : '#ffffff33');
-            let q = query;
-            while (q && cv.textWidth(q, 28, L) > fw - 50) q = q.slice(1);
-            cv.text(q || 'Search YouTube', left + 20, 91, 28, query ? t.text : t.dim, L);
-            if (keyboard && query && Date.now() % 1000 < 550) cv.fillRect(left + 24 + cv.textWidth(q, 28, L), 66, 3, 32, S);
-            cv.target(left, 54, fw, 54, () => { keyboard = true; }, 'field', 10);
-            if (keyboard) return drawKeys(cv, t);
-            pill(cv, t, left + fw + 15, 54, 195, 54, 'New search', () => { query = ''; keyboard = true; }, 'new');
-            if (paged) {
-                const turn = (d) => { resPage = Math.max(0, Math.min(pages - 1, resPage + d)); };
-                pill(cv, t, right - 315, 54, 120, 54, 'Back', () => turn(-1), 'pageup');
-                cv.text((resPage + 1) + ' / ' + pages, right - 157, 90, 24, t.dim, { align: 'center', font: 'label' });
-                pill(cv, t, right - 120, 54, 120, 54, 'More', () => turn(1), 'pagedown');
-            }
-            if (busy) { spinner(cv, t, W / 2, 290, 36); return undefined; }
-            if (resError || !results.length) { note(cv, t, 270, resError ? 'The search did not work' : 'Nothing found', [resError || 'Try other words.']); return undefined; }
-            const list = results.slice(resPage * per, (resPage + 1) * per);
+            return { per: cols * TH.rows, sw, sh: ((TH.rows - 1) * TH.py + TH.h) * k };
+        };
+        const pager = (cv, t, right, page, pages, turn) => {
+            pill(cv, t, right - 315, 54, 120, 54, 'Back', () => turn(Math.max(0, page - 1)), 'pageup');
+            cv.text((page + 1) + ' / ' + pages, right - 157, 90, 24, t.dim, { align: 'center', font: 'label' });
+            pill(cv, t, right - 120, 54, 120, 54, 'More', () => turn(Math.min(pages - 1, page + 1)), 'pagedown');
+        };
+        /** one page of videos with their previews: a tap plays, the plus adds to the queue (see onTouch below) */
+        const drawGrid = (cv, t, all, page, m) => {
+            const S = t.sel || t.accent, k = TH.k, per = m.per, list = all.slice(page * per, (page + 1) * per);
             const ids = cols + ':' + list.map((x) => x.id).join();
-            if (sheetFor !== ids) { sheetFor = ids; c.send('thumbs', { ids: list.map((x) => x.id), cols, next: results.slice((resPage + 1) * per, (resPage + 2) * per).map((x) => x.id) }); }
-            cv.video(SHEET, gridX, TH.y, sw, sh, 0);
-            for (let i = 1; i < cols; i++) cv.fillRect(gridX + (i * TH.px - (TH.px - TH.w)) * k - 1, TH.y - 1, (TH.px - TH.w) * k + 2, sh + 2, t.bg);
-            cv.fillRect(gridX - 1, TH.y + TH.h * k - 1, sw + 2, (TH.py - TH.h) * k + 2, t.bg);
+            if (sheetFor !== ids) { sheetFor = ids; c.send('thumbs', { ids: list.map((x) => x.id), cols, next: all.slice((page + 1) * per, (page + 2) * per).map((x) => x.id) }); }
+            cv.video(SHEET, gridX, TH.y, m.sw, m.sh, 0);
+            for (let i = 1; i < cols; i++) cv.fillRect(gridX + (i * TH.px - (TH.px - TH.w)) * k - 1, TH.y - 1, (TH.px - TH.w) * k + 2, m.sh + 2, t.bg);
+            cv.fillRect(gridX - 1, TH.y + TH.h * k - 1, m.sw + 2, (TH.py - TH.h) * k + 2, t.bg);
             for (let i = 0; i < per; i++) {
                 const x = gridX + (i % cols) * TH.px * k, y = TH.y + Math.floor(i / cols) * TH.py * k, w = TH.w * k, h = TH.h * k, it = list[i];
                 if (!it) { cv.fillRect(x - 1, y - 1, w + 2, h + 2, t.bg); continue; }
@@ -390,7 +386,106 @@ mgu.run({
                 if (inq) cv.polyline([[x + w - 33, y + 24], [x + w - 26, y + 31], [x + w - 15, y + 17]], 3, '#ffffff');
                 else { cv.fillRect(x + w - 33, y + 22.5, 18, 3, '#ffffff'); cv.fillRect(x + w - 25.5, y + 15, 3, 18, '#ffffff'); }
             }
+        };
+        const drawSearch = (cv, t) => {
+            searchLate();
+            const S = t.sel || t.accent, m = measure(cv), sw = m.sw;
+            const pages = Math.max(1, Math.ceil(results.length / m.per)), left = gridX, right = gridX + sw;
+            resPage = Math.min(resPage, pages - 1);
+            const paged = !keyboard && !busy && pages > 1, fw = keyboard ? sw : sw - 210 - (paged ? 330 : 0);
+            cv.roundRect(left, 54, fw, 54, 10, '#ffffff14');
+            cv.strokeRoundRect(left, 54, fw, 54, 10, 1.5, keyboard ? S : '#ffffff33');
+            let q = query;
+            while (q && cv.textWidth(q, 28, L) > fw - 50) q = q.slice(1);
+            cv.text(q || 'Search YouTube', left + 20, 91, 28, query ? t.text : t.dim, L);
+            if (keyboard && query && Date.now() % 1000 < 550) cv.fillRect(left + 24 + cv.textWidth(q, 28, L), 66, 3, 32, S);
+            cv.target(left, 54, fw, 54, () => { keyboard = true; }, 'field', 10);
+            if (keyboard) return drawKeys(cv, t);
+            pill(cv, t, left + fw + 15, 54, 195, 54, 'New search', () => { query = ''; keyboard = true; }, 'new');
+            if (paged) pager(cv, t, right, resPage, pages, (p) => { resPage = p; });
+            if (busy) { spinner(cv, t, W / 2, 290, 36); return undefined; }
+            if (resError || !results.length) { note(cv, t, 270, resError ? 'The search did not work' : 'Nothing found', [resError || 'Try other words.']); return undefined; }
+            drawGrid(cv, t, results, resPage, m);
             return undefined;
+        };
+
+        /* ---------------- Home: what YouTube recommends to whoever is signed in ---------------- */
+        const askHome = (fresh) => {
+            if (fresh || Date.now() - homeAt > 25 * 60000 || Date.now() < homeAt) home = []; // no new cards under a finger
+            homeBusy = true; homeT = Date.now(); homeError = '';
+            c.send('home', { n: ++homeN, fresh });
+        };
+        c.on('home', (m) => {
+            if (m.n !== homeN) return;
+            homeBusy = false; homeT = Date.now();
+            homeError = m.error ? clean(m.error, 'YouTube did not answer.') : '';
+            if (homeError) return;
+            const same = home.length && home.map((x) => x.id).join() === m.items.map((x) => x.id).join();
+            home = m.items; homeAt = Date.now();
+            if (!same) homePage = 0;
+        });
+        c.on('account', (m) => {
+            const was = acc ? acc.state : '';
+            acc = m; accT = Date.now();
+            if (m.state !== 'in') { home = []; homeAt = 0; homeError = ''; homeBusy = false; homeN++; }
+            if (!begun) { begun = true; if (m.state === 'in' && !(c.p && c.p.item)) go(HOME); } // the app has just been opened
+            else if (tab === HOME && m.state === 'in' && was !== 'in') askHome(false);
+        });
+        c.on('state', () => { // the internet came a little later
+            if (homeBusy && Date.now() - homeT > 95000) { homeBusy = false; homeError = 'YouTube did not answer. Try again.'; }
+            if (tab === HOME && acc && acc.state === 'in' && homeError && !home.length && c.info.online && Date.now() - homeT > 60000) askHome(false);
+        });
+        const drawHome = (cv, t) => {
+            if (!acc) return spinner(cv, t, W / 2, 270, 36);
+            if (acc.state !== 'in') return drawSignIn(cv, t);
+            const m = measure(cv), left = gridX, right = gridX + m.sw, pages = Math.max(1, Math.ceil(home.length / m.per));
+            homePage = Math.min(homePage, pages - 1);
+            cv.text('Recommended', left, 92, 34, t.text, B);
+            const x = left + 250;
+            pill(cv, t, x, 54, 150, 54, 'Refresh', () => { if (!homeBusy || home.length) askHome(true); }, 'refresh');
+            G.button(cv, t, x + 165, 54, 150, 54, 'Sign out', () => c.send('signout'), { confirm: true });
+            if (!home.length) {
+                if (homeError) wrap(cv, homeError, 26, 1100, 3, L).forEach((l, i) => cv.text(l, W / 2, 270 + i * 36, 26, t.warn, { align: 'center', font: 'label' }));
+                else spinner(cv, t, W / 2, 290, 36);
+                return undefined;
+            }
+            if (pages > 1) pager(cv, t, right, homePage, pages, (p) => { homePage = p; });
+            return drawGrid(cv, t, home, homePage, m);
+        };
+        const drawSignIn = (cv, t) => {
+            const C = { align: 'center', font: 'label' };
+            if (acc.state !== 'code') {
+                const why = clean(acc.why), off = !c.info.online, wait = acc.state === 'asking';
+                note(cv, t, 176, 'Your recommended videos', ['Sign in to YouTube once and they show here, like in the YouTube app.', 'The sign-in stays on this car. Sign out here at any time.']);
+                if (wait) { spinner(cv, t, W / 2, 330, 30); pill(cv, t, W / 2 - 80, 400, 160, 56, 'Cancel', () => c.send('signcancel'), 'signcancel'); return; }
+                if (why || off) cv.text(wrap(cv, off ? "No internet. Connect the car to the phone's hotspot in MGU Store settings." : why, 24, 1300, 1, L)[0], W / 2, 290, 24, t.warn, C);
+                const w = 380, S = t.sel || t.accent;
+                cv.roundRect(W / 2 - w / 2, 324, w, 72, 10, withAlpha(S, 0.85));
+                cv.text(why ? 'Get a new code' : 'Sign in to YouTube', W / 2, 370, 29, '#ffffff', { align: 'center', font: 'bold' });
+                cv.target(W / 2 - w / 2, 324, w, 72, () => c.send('signin'), 'signin', 10);
+                return;
+            }
+            G.panel(cv, t, 20, 56, 740, 440);
+            cv.text('Scan with your phone', 44, 98, 32, t.text, B);
+            cv.text('Any phone, with the camera. Google calls JattTube "YouTube on TV".', 44, 130, 21, t.dim, L);
+            drawQR(cv, acc.qr, 44, 152, 324);
+            [['Point the camera at the', 'code and tap the link.'], ['Sign in to Google if it asks.'], ['Check that the code there', 'is the one shown here,', 'then approve.']].forEach((q, i) => {
+                const y = [196, 280, 338][i];
+                cv.circle(408, y - 8, 16, '#ffffff1f');
+                cv.text(String(i + 1), 408, y - 1, 20, t.text, { align: 'center', font: 'bold' });
+                q.forEach((l, j) => cv.text(l, 438, y + j * 30, 24, t.text, L));
+            });
+            G.panel(cv, t, 780, 56, 800, 440);
+            const cx = 1180, left = Math.max(0, Math.round((acc.left || 0) - (Date.now() - accT) / 1000));
+            cv.text('Or type it in', 804, 98, 32, t.text, B);
+            cv.text('On any phone or computer, open this address:', 804, 130, 21, t.dim, L);
+            const at = String(acc.at || '').replace(/^https?:\/\/(www\.)?/, ''), fit = (s, size) => { while (size > 24 && cv.textWidth(s, size, B) > 740) size -= 2; return size; };
+            cv.text(at, cx, 206, fit(at, 56), t.text, { align: 'center', font: 'bold', literal: true });
+            cv.text('and enter this code:', cx, 252, 22, t.dim, C);
+            cv.text(acc.code, cx, 334, fit(acc.code, 76), t.sel || t.accent, { align: 'center', font: 'bold', literal: true });
+            cv.text(left > 90 ? 'Good for ' + Math.round(left / 60) + ' more minutes. The videos show by themselves.' : 'Good for ' + left + ' more seconds.', cx, 384, 21, left > 90 ? t.dim : t.warn, C);
+            pill(cv, t, cx - 235, 412, 260, 60, 'Get a new code', () => c.send('signin'), 'signin');
+            pill(cv, t, cx + 45, 412, 190, 60, 'Cancel', () => c.send('signcancel'), 'signcancel');
         };
         /** above the keys: how the words may go on, or the last searches while there are none */
         let hints = [], hintFor = null, hintAt = 0, hintQ = '';
@@ -598,9 +693,10 @@ mgu.run({
         const plainTouch = display.onTouch;
         display.onTouch = (phase, x, y) => {
             redraw();
-            if (phase === 1 && tab === SEARCH && !keyboard && !busy && parked()) {
+            const [cards, at] = tab === SEARCH && !keyboard && !busy ? [results, resPage] : tab === HOME ? [home, homePage] : [[], 0];
+            if (phase === 1 && cards.length && parked()) {
                 const k = TH.k, i = Math.floor((x - gridX) / (TH.px * k)), j = Math.floor((y - TH.y) / (TH.py * k)), n = j * cols + i;
-                const it = i >= 0 && i < cols && j >= 0 && j < TH.rows ? results[resPage * cols * TH.rows + n] : null;
+                const it = i >= 0 && i < cols && j >= 0 && j < TH.rows ? cards[at * cols * TH.rows + n] : null;
                 if (it) {
                     const px = gridX + i * TH.px * k + TH.w * k - 24, py = TH.y + j * TH.py * k + 24;
                     if (Math.abs(x - px) < 32 && Math.abs(y - py) < 32) {
@@ -635,7 +731,8 @@ mgu.run({
             else if (!c.up) {
                 if (Date.now() - c.downT > 4000) note(cv, t, 250, 'The player is not running', ['Restart the head unit once after installing JattTube.']);
                 else spinner(cv, t, W / 2, 270, 36);
-            } else if (tab === SEARCH) drawSearch(cv, t);
+            } else if (tab === HOME) drawHome(cv, t);
+            else if (tab === SEARCH) drawSearch(cv, t);
             else if (tab === QUEUE) drawQueue(cv, t);
             else if (tab === PHONE) drawPhone(cv, t);
             else if (playing) drawSound(cv, t);
@@ -656,12 +753,12 @@ mgu.run({
         /* ---------------- rows of our own in Settings ---------------- */
         ctx.settingsRow({
             label: 'About JattTube',
-            value: 'Version ' + (ctx.spec.version || '0.2.3'),
+            value: 'Version ' + (ctx.spec.version || '0.3.0'),
             open: () => cardSheet({
                 title: 'About JattTube',
                 heading: 'JattTube was made by KKJatt',
                 subtitle: 'USA Hummer H2 Edition  ·  Full-screen passenger YouTube for BMW MGU',
-                rows: [['CREATOR', 'KKJatt'], ['APP', 'JattTube'], ['VERSION', ctx.spec.version || '0.2.3']],
+                rows: [['CREATOR', 'KKJatt'], ['APP', 'JattTube'], ['VERSION', ctx.spec.version || '0.3.0']],
                 note: 'JattTube was made by KKJatt. Works parked or in motion with phone remote support.',
                 actions: [],
             }),
