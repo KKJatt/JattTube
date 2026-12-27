@@ -126,3 +126,10 @@ the source. Raise the version in `native/tool/component.json`, `native/tubed/mai
 
 BMW's oap-sdk is not in this repository; the head unit uses its own. Not connected with YouTube, Google or BMW.
 Licences of the programs in `native/tool`: `native/tool/licenses/NOTICE.txt`.
+
+## License
+
+JattTube<br>
+Copyright (C) 2026 KKJATT<br>
+Licensed under GPL-3.0-or-later. See [LICENSE](LICENSE).<br>
+Third-party parts keep their own licenses. See [kit/LICENSE](kit/LICENSE) and [native/tool/licenses/NOTICE.txt](native/tool/licenses/NOTICE.txt).
