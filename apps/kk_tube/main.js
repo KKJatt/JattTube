@@ -318,11 +318,9 @@ mgu.run({
             if (!hud) { seekRect = null; return; }
             cv.gradientRect(x0, y0, w, 130, [[0, '#000000d9'], [1, '#00000000']]);
             cv.gradientRect(x0, y1 - 240, w, 240, [[0, '#00000000'], [0.55, '#000000c0'], [1, '#000000f0']]);
-            pill(cv, t, x0 + 28, y0 + 22, 130, 52, 'Search', () => go(SEARCH));
-            pill(cv, t, x0 + 170, y0 + 22, 130, 52, 'Queue', () => go(QUEUE));
-            pill(cv, t, x0 + 312, y0 + 22, 130, 52, 'Phone', () => go(PHONE));
+            [HOME, SEARCH, QUEUE, PHONE].forEach((i, n) => pill(cv, t, x0 + 28 + n * 142, y0 + 22, 130, 52, TABS[i], () => go(i)));
             const size = SIZES.indexOf(settings.get('size')) >= 0 ? settings.get('size') : 'fill';
-            pill(cv, t, x0 + 454, y0 + 22, 170, 52, 'Size: ' + SIZE_NAMES[size], () => settings.set('size', SIZES[(SIZES.indexOf(size) + 1) % 3]), 'size');
+            pill(cv, t, x0 + 596, y0 + 22, 170, 52, 'Size: ' + SIZE_NAMES[size], () => settings.set('size', SIZES[(SIZES.indexOf(size) + 1) % 3]), 'size');
             const phones = c.info.phones || [];
             if (phones.length) cv.text('Linked: ' + clean(phones[0], 'phone'), x1 - 30, y0 + 55, 22, t.dim, { align: 'right', font: 'label' });
             const tw = w - 60 - 240;
@@ -753,12 +751,12 @@ mgu.run({
         /* ---------------- rows of our own in Settings ---------------- */
         ctx.settingsRow({
             label: 'About JattTube',
-            value: 'Version ' + (ctx.spec.version || '0.3.1'),
+            value: 'Version ' + (ctx.spec.version || '0.3.2'),
             open: () => cardSheet({
                 title: 'About JattTube',
                 heading: 'JattTube was made by KKJatt',
                 subtitle: 'USA Hummer H2 Edition  ·  Full-screen passenger YouTube for BMW MGU',
-                rows: [['CREATOR', 'KKJatt'], ['APP', 'JattTube'], ['VERSION', ctx.spec.version || '0.3.1']],
+                rows: [['CREATOR', 'KKJatt'], ['APP', 'JattTube'], ['VERSION', ctx.spec.version || '0.3.2']],
                 note: 'JattTube was made by KKJatt. Works parked or in motion with phone remote support.',
                 actions: [],
             }),

@@ -134,6 +134,9 @@ hu.start();
         const per = last('thumbs').ids.length; await tap('pagedown'); await see(); await wait(20); ok(last('thumbs').ids[0] === 'rec' + (10000000 + per), 'the next page');
         { const q = hu.display.pageTargets.find((x) => x.key === 'res1'); hu.display._touch(1, q.x + q.w - 20, q.y + 20); hu.display._touch(3, q.x + q.w - 20, q.y + 20); await wait(20); ok(last('add') && last('add').item.id === 'rec' + (10000001 + per) && !last('open'), 'the plus adds to the queue'); }
         await tap('res0'); ok(last('open').item.id === 'rec' + (10000000 + per), 'a tap plays'); await see(); ok(keys().indexOf('res0') < 0, 'and shows the player');
+        state(); await see(); ok(['Home', 'Search', 'Queue', 'Phone', 'size'].every((k) => keys().indexOf(k) >= 0), 'the ways out of the video: ' + keys());
+        { const q = ['Home', 'Search', 'Queue', 'Phone', 'size'].map((k) => hu.display.pageTargets.find((x) => x.key === k)); ok(q.every((x, i) => !i || x.x >= q[i - 1].x + q[i - 1].w), 'side by side'); }
+        got.length = 0; await tap('Home'); await see(); ok(keys().indexOf('res0') >= 0 && !last('stop') && !last('pause'), 'Home from the video, which plays on'); hu.display.onTab(1); await see();
         got.length = 0; hu.display.onTab(0); await see(); ok(keys().indexOf('res0') >= 0, 'back on Home: still there, no waiting'); say({ ev: 'home', n: last('home').n, items: vids(33, 'rec') }); await see(); await wait(20); ok(!last('thumbs') || last('thumbs').ids[0] === 'rec' + (10000000 + per), 'on the same page');
         hu.display.onTab(2); await see(); hu.display.onTab(0); await see();
         got.length = 0; await tap('refresh'); await wait(20); ok(last('home').fresh === true, 'fresh ones'); say({ ev: 'home', n: last('home').n, items: [], error: 'YouTube cannot be reached' }); await see(); ok(keys().indexOf('res0') < 0 && keys().indexOf('refresh') >= 0, 'an error, and a way on');
