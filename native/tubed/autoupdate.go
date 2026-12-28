@@ -55,7 +55,10 @@ func (s *Server) keepUpdated(ctx context.Context) {
 		case <-look.C:
 		}
 		now := time.Now().Round(0) // the date: the other clock stands still while the unit sleeps
-		if !s.quiet() || now.Before(next) || !s.updateDue(now) || !s.net.Online() {
+		if d := next.Sub(now); d > 0 && d <= updateEvery { // further off: the clock was wrong
+			continue
+		}
+		if !s.quiet() || !s.updateDue(now) || !s.net.Online() {
 			continue
 		}
 		stopped, err := s.updateQuietly(ctx)
