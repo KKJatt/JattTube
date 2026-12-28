@@ -2,12 +2,12 @@
   "id": "kk_tube",
   "title": "JattTube",
   "description": "YouTube on the big screen for passengers, parked or in motion. JattTube was made by KKJatt",
-  "version": "0.3.5",
+  "version": "0.3.6",
   "vendor": "KKJatt",
   "loggingId": "KKTB",
   "iconGlyph": "jatttube",
   "mguHmi": ["ID7", "ID8"],
-  "requires": { "kk-tubed": "0.3.5" },
+  "requires": { "kk-tubed": "0.3.6" },
   "screens": [
     { "name": "MAIN", "kind": "canvas", "title": "JattTube", "buttons": [["BTN_SETTINGS", "Settings"]] }
   ],

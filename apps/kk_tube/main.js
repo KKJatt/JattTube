@@ -773,12 +773,12 @@ mgu.run({
         /* ---------------- rows of our own in Settings ---------------- */
         ctx.settingsRow({
             label: 'About JattTube',
-            value: 'Version ' + (ctx.spec.version || '0.3.5'),
+            value: 'Version ' + (ctx.spec.version || '0.3.6'),
             open: () => cardSheet({
                 title: 'About JattTube',
                 heading: 'JattTube was made by KKJatt',
                 subtitle: 'USA Hummer H2 Edition  ·  Full-screen passenger YouTube for BMW MGU',
-                rows: [['CREATOR', 'KKJatt'], ['APP', 'JattTube'], ['VERSION', ctx.spec.version || '0.3.5']],
+                rows: [['CREATOR', 'KKJatt'], ['APP', 'JattTube'], ['VERSION', ctx.spec.version || '0.3.6']],
                 note: 'JattTube was made by KKJatt. Works parked or in motion with phone remote support.',
                 actions: [],
             }),
@@ -830,7 +830,7 @@ mgu.run({
                     draw(r, t) {
                         r.clear(t.bg);
                         const done = updating !== 'Updating';
-                        note(r, t, 240, done ? (updating ? 'The update did not work' : 'Up to date') : 'Updating', [updating && done ? updating : 'Version ' + c.engine]);
+                        note(r, t, 240, done ? (updating ? 'The update did not work' : 'Up to date') : 'Updating', [updating && done ? updating : 'Version ' + c.engine, 'JattTube also does this by itself, once a day']);
                         return [];
                     },
                     move() {}, press: () => 'close', back: () => 'close',
