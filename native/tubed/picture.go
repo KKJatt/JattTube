@@ -164,13 +164,14 @@ func (p *Player) hold(gen int, on bool) {
 }
 
 // put shows a picture of session gen.
-func (p *Player) put(gen int, f *film) bool {
+func (p *Player) put(gen int, f *film, v *level) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if gen != p.gen {
 		return false
 	}
 	p.frames.Put(f.head, f.w, f.h)
+	p.seen, p.seenURL = v.st.H, v.url
 	if p.idx >= 0 && p.idx < len(p.queue) {
 		p.shownID = p.queue[p.idx].ID
 	}
@@ -396,6 +397,9 @@ func (p *Player) video(ctx context.Context, gen int, r *Resolved, first chan str
 			}
 			if time.Since(dry) > most && held.IsZero() && flow > 30 {
 				held, flow = time.Now(), 0
+				p.mu.Lock()
+				p.weak = cur == nil || !cur.ready()
+				p.mu.Unlock()
 				p.hold(gen, true)
 				if nx != nil { // from where the sound stands now
 					open(k, 0)
@@ -426,7 +430,7 @@ func (p *Player) video(ctx context.Context, gen int, r *Resolved, first chan str
 			if s, all := stock(); !all {
 				v, need := p.streams.Speed(), l[k].need
 				out, least := s < 2, need*1.1 // a paused one has time
-				if !begun { // nothing plays yet, and what is loaded first decides how well a gap is got over
+				if !begun {                   // nothing plays yet, and what is loaded first decides how well a gap is got over
 					least = need * safe
 				}
 				if run && v < need {
@@ -531,7 +535,7 @@ func (p *Player) video(ctx context.Context, gen int, r *Resolved, first chan str
 				}
 			}
 		}
-		if !p.gate.Open() || !p.put(gen, cur) {
+		if !p.gate.Open() || !p.put(gen, cur, l[cur.k]) {
 			continue
 		}
 		cur.pop()

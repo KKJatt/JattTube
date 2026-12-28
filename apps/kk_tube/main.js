@@ -12,7 +12,7 @@ const G = require('./kit/gauges');
 const rec = require('./kit/record');
 const qr = require('./kit/qr');
 const { withAlpha } = require('./kit/canvas');
-const { cardSheet } = require('./kit/sheet');
+const { cardSheet, listSheet } = require('./kit/sheet');
 const gate = require('./gate');
 const { Client } = require('./client');
 const { clean: cleanText, time, wrap: wrapText } = require('./text');
@@ -23,7 +23,6 @@ const TABS = ['Home', 'Player', 'Search', 'Queue', 'Phone'];
 const HOME = 0, PLAYER = 1, SEARCH = 2, QUEUE = 3, PHONE = 4;
 const HUD_MS = 5000;
 const TH = { w: 280, h: 158, px: 294, py: 220, rows: 2, k: 0.9, y: 120 };
-const SIZES = ['fit', 'zoom', 'fill'], SIZE_NAMES = { fit: 'Fit', zoom: 'Zoom', fill: 'Fill' };
 const KEYS = ['1234567890', 'qwertyuiop', 'asdfghjkl', 'zxcvbnm-\''];
 
 mgu.run({
@@ -56,8 +55,14 @@ mgu.run({
         const beat = () => c.send('hb', { parked: parked(), view: viewing() });
         setInterval(beat, 1000);
 
+        // Automatic: no more lines than the screen has; 0 until the renderer has told its size
+        const height = () => {
+            const q = parseInt(settings.get('quality'), 10), g = display.gpu;
+            return q || (g && g.ready && g.screen ? (g.screen.h > 720 ? 1080 : 720) : 0);
+        };
+        let pushed = 0;
         const push = () => {
-            c.send('set', { height: Number(settings.get('quality')) || 1080, lip: -(Number(settings.get('lip')) || 0), sound: settings.get('soundon') === false ? 'off' : 'auto', auto: settings.get('autoplay') || 'on' });
+            c.send('set', { height: pushed = height(), lip: -(Number(settings.get('lip')) || 0), sound: settings.get('soundon') === false ? 'off' : 'auto', auto: settings.get('autoplay') || 'on' });
         };
         c.on('up', () => {
             if (display.gpu && display.gpu.renewVideos) display.gpu.renewVideos();
@@ -244,6 +249,8 @@ mgu.run({
             const S = t.sel || t.accent, h = scrub !== null ? 12 : 8;
             const er = t.flat ? 1 : h / 2;
             cv.roundRect(x, y - h / 2, w, h, er, t.flat ? '#ffffff40' : '#ffffff33');
+            const g = d > 0 && p.picture ? Math.min(1, (c.pos() + (p.buf || 0)) / d) : 0; // what is loaded already
+            if (g > f) cv.roundRect(x, y - h / 2, w * g, h, er, '#ffffff59');
             if (f > 0) cv.roundRect(x, y - h / 2, Math.max(h, w * f), h, er, S);
             cv.circle(x + w * f, y, scrub !== null ? 17 : 12, '#ffffff');
             cv.text(time(at), x, y + 38, 22, t.text, L);
@@ -316,14 +323,20 @@ mgu.run({
                 cv.video(VIDEO, x0 + (w - vw) / 2, y0 + (h - vh) / 2, vw, vh, 0);
             }
             quiet(cv, t, x0 + w / 2, y0 + 112);
-            if (p.state === 'loading') spinner(cv, t, x0 + w / 2, y0 + h / 2, 34);
+            if (p.state === 'loading') {
+                spinner(cv, t, x0 + w / 2, y0 + h / 2, 34);
+                if (p.weak) {
+                    const sw = cv.textWidth('Weak connection', 24, L) + 44;
+                    cv.roundRect(x0 + (w - sw) / 2, y0 + h / 2 + 52, sw, 44, soft(t, 22), '#000000b8');
+                    cv.text('Weak connection', x0 + w / 2, y0 + h / 2 + 82, 24, t.text, { align: 'center', font: 'label' });
+                }
+            }
             const hud = !hiding() && (p.state !== 'playing' || scrub !== null || skipTo !== null || touched());
             if (!hud) { seekRect = null; return; }
             cv.gradientRect(x0, y0, w, 130, [[0, '#000000d9'], [1, '#00000000']]);
             cv.gradientRect(x0, y1 - 240, w, 240, [[0, '#00000000'], [0.55, '#000000c0'], [1, '#000000f0']]);
             [HOME, SEARCH, QUEUE, PHONE].forEach((i, n) => pill(cv, t, x0 + 28 + n * 142, y0 + 22, 130, 52, TABS[i], () => go(i)));
-            const size = SIZES.indexOf(settings.get('size')) >= 0 ? settings.get('size') : 'fill';
-            pill(cv, t, x0 + 596, y0 + 22, 170, 52, 'Size: ' + SIZE_NAMES[size], () => settings.set('size', SIZES[(SIZES.indexOf(size) + 1) % 3]), 'size');
+            if (p.picture && p.q > 0) cv.text(p.q + 'p', x0 + 608, y0 + 56, 24, t.dim, L);
             const phones = c.info.phones || [];
             if (phones.length) cv.text('Linked: ' + clean(phones[0], 'phone'), x1 - 30, y0 + 55, 22, t.dim, { align: 'right', font: 'label' });
             const tw = w - 60 - 240;
@@ -716,6 +729,7 @@ mgu.run({
 
         ctx.loop('MAIN', 20, async () => {
             if (scrub !== null && !(c.p && c.p.item && c.p.item.id === scrubId)) scrub = null;
+            if (c.up && height() !== pushed) push();
             const p = c.p, playing = !!(p && p.item), full = tab === PLAYER && playing && parked() && display.own() && !display.sheet;
             display.fullscreen(full, full && hiding());
             // a video with nothing over it: the renderer shows each new picture by itself, there is little to say
@@ -759,22 +773,29 @@ mgu.run({
         /* ---------------- rows of our own in Settings ---------------- */
         ctx.settingsRow({
             label: 'About JattTube',
-            value: 'Version ' + (ctx.spec.version || '0.3.4'),
+            value: 'Version ' + (ctx.spec.version || '0.3.5'),
             open: () => cardSheet({
                 title: 'About JattTube',
                 heading: 'JattTube was made by KKJatt',
                 subtitle: 'USA Hummer H2 Edition  ·  Full-screen passenger YouTube for BMW MGU',
-                rows: [['CREATOR', 'KKJatt'], ['APP', 'JattTube'], ['VERSION', ctx.spec.version || '0.3.4']],
+                rows: [['CREATOR', 'KKJatt'], ['APP', 'JattTube'], ['VERSION', ctx.spec.version || '0.3.5']],
                 note: 'JattTube was made by KKJatt. Works parked or in motion with phone remote support.',
                 actions: [],
             }),
+        });
+
+        // what helps when something does not work: one row in Settings
+        const helps = [];
+        ctx.settingsRow({
+            label: 'Help', value: () => (c.info.online === false ? 'no internet' : ''),
+            open: () => listSheet({ schema: [] }, 'Help', { inner: true, extra: () => helps }),
         });
 
         /** a page of lines the player sends, newest text last asked for */
         const reportRow = (label, op, value) => {
             let report = '';
             c.on(op, (m) => { report = m.text; });
-            ctx.settingsRow({
+            helps.push({
                 label, value,
                 open: () => {
                     report = ''; c.send(op);
@@ -800,7 +821,7 @@ mgu.run({
         reportRow('Sound check', 'soundcheck', () => (c.info.sound ? 'playing' : c.info.quiet ? 'no sound: tap to see why' : 'nothing playing'));
         let updating = '';
         c.on('updated', (m) => { updating = m.error ? 'Failed: ' + clean(m.error) : ''; if (m.engine) c.engine = m.engine; });
-        ctx.settingsRow({
+        helps.push({
             label: 'Update YouTube support', value: () => updating || c.engine || '',
             open: () => {
                 if (updating !== 'Updating') { updating = 'Updating'; c.send('update'); }

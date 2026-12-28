@@ -63,6 +63,10 @@ hu.start();
     state({ state: 'paused', index: 1, more: false }); await wait(20); await draw(); ok(keys().indexOf('next') < 0, 'nothing after the last');
     state({ state: 'paused', index: 1, more: true }); await wait(20); await draw(); await tap('next'); ok(last('next'), 'next: autoplay');
     hu.ctx.settings.set('autoplay', 'off'); await wait(20); ok(last('set').auto === 'off', 'autoplay off'); hu.ctx.settings.set('autoplay', 'on');
+    // the quality, what is loaded, and why it stands still
+    { const texts = async (p) => { state(p); await wait(20); const l = [], r = require('../dist/kk_tube/source/javascript/kit/record').Recorder.prototype, was = r.text; r.text = function (s, ...a) { l.push(String(s)); return was.call(this, s, ...a); }; try { await draw(); } finally { r.text = was; } return l; };
+        ok((await texts({ state: 'paused', q: 480, buf: 40 })).indexOf('480p') >= 0, 'the quality shows'); ok((await texts({ state: 'loading', weak: true })).indexOf('Weak connection') >= 0, 'a weak connection says so');
+        ok((await texts({ state: 'loading' })).indexOf('Weak connection') < 0, 'only then'); }
     // the seek bar: dragged to its right end
     state({ state: 'paused' }); await wait(20); await draw(); { const b = hu.display.pageTargets.find((t) => t.key === 'vol+'), y = b.y - 46, x = b.x + 40;
         hu.display._touch(1, x - 300, y); hu.display._touch(2, x - 100, y); hu.display._touch(3, x - 100, y); await wait(20);
@@ -119,7 +123,12 @@ hu.start();
         { const sh = hu.display.sheet, n = sh.rows().length; let pages = 0;
             for (let i = 0; i < n; i++) { sh.focus = i; const before = JSON.stringify(sz.values); await sh.choose(); await wait(40); if (!sh.child && !sh.open) { sz.values = JSON.parse(before); continue; } pages++;
                 hu.display._touch(1, 1480, 76); hu.display._touch(3, 1480, 76); await wait(40); ok(hu.display.sheet === sh && !sh.child && !sh.open, 'Back from ' + sh.rows()[i].label); }
-            ok(pages >= 7, 'pages with Back: ' + pages); }
+            ok(pages >= 7, 'pages with Back: ' + pages);
+            // Help: its three pages, each back to Help, and Help back to Settings
+            sh.focus = sh.rows().findIndex((x) => x.label === 'Help'); await sh.choose(); await wait(40); const help = sh.child, back = async () => { hu.display._touch(1, 1480, 76); hu.display._touch(3, 1480, 76); await wait(40); };
+            ok(help.rows().map((x) => x.label).join() === 'Connection check,Sound check,Update YouTube support', 'Help has all three');
+            for (let i = 0; i < 3; i++) { help.focus = i; await help.choose(); await wait(40); ok(help.child, 'opens'); await back(); ok(sh.child === help && !help.child, 'back to Help'); }
+            await back(); ok(hu.display.sheet === sh && !sh.child, 'back to Settings'); }
         hu.display.closeSheet(); Date.now = real; state({ state: 'paused' }); await wait(20); await draw(); }
     // Home: signed out, a code, signed in, the videos, signed out again
     { const acc = (m) => say(Object.assign({ ev: 'account', state: 'out', why: '' }, m)), vids = (k, id) => Array.from({ length: k }, (_, i) => Object.assign({}, item, { id: id + (10000000 + i) })), see = async () => { await wait(20); await draw(); };
@@ -134,8 +143,8 @@ hu.start();
         const per = last('thumbs').ids.length; await tap('pagedown'); await see(); await wait(20); ok(last('thumbs').ids[0] === 'rec' + (10000000 + per), 'the next page');
         { const q = hu.display.pageTargets.find((x) => x.key === 'res1'); hu.display._touch(1, q.x + q.w - 20, q.y + 20); hu.display._touch(3, q.x + q.w - 20, q.y + 20); await wait(20); ok(last('add') && last('add').item.id === 'rec' + (10000001 + per) && !last('open'), 'the plus adds to the queue'); }
         await tap('res0'); ok(last('open').item.id === 'rec' + (10000000 + per), 'a tap plays'); await see(); ok(keys().indexOf('res0') < 0, 'and shows the player');
-        state(); await see(); ok(['Home', 'Search', 'Queue', 'Phone', 'size'].every((k) => keys().indexOf(k) >= 0), 'the ways out of the video: ' + keys());
-        { const q = ['Home', 'Search', 'Queue', 'Phone', 'size'].map((k) => hu.display.pageTargets.find((x) => x.key === k)); ok(q.every((x, i) => !i || x.x >= q[i - 1].x + q[i - 1].w), 'side by side'); }
+        state(); await see(); ok(['Home', 'Search', 'Queue', 'Phone'].every((k) => keys().indexOf(k) >= 0) && keys().indexOf('size') < 0, 'the ways out of the video: ' + keys());
+        { const q = ['Home', 'Search', 'Queue', 'Phone'].map((k) => hu.display.pageTargets.find((x) => x.key === k)); ok(q.every((x, i) => !i || x.x >= q[i - 1].x + q[i - 1].w), 'side by side'); }
         got.length = 0; await tap('Home'); await see(); ok(keys().indexOf('res0') >= 0 && !last('stop') && !last('pause'), 'Home from the video, which plays on'); hu.display.onTab(1); await see();
         got.length = 0; hu.display.onTab(0); await see(); ok(keys().indexOf('res0') >= 0, 'back on Home: still there, no waiting'); say({ ev: 'home', n: last('home').n, items: vids(33, 'rec') }); await see(); await wait(20); ok(!last('thumbs') || last('thumbs').ids[0] === 'rec' + (10000000 + per), 'on the same page');
         hu.display.onTab(2); await see(); hu.display.onTab(0); await see();
