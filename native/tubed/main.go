@@ -18,7 +18,7 @@ import (
 	"syscall"
 )
 
-const version = "0.3.5" // always the app's own number
+const version = "0.3.6" // always the app's own number
 
 func gid(name string) int {
 	g, err := user.LookupGroup(name)
@@ -188,6 +188,7 @@ func main() {
 	l.changed = func() { s.event("state") }
 	go l.Run(context.Background())
 	go s.page.Run()
+	go s.keepUpdated(context.Background())
 	log.Printf("kk-tubed %s, yt-dlp %s, uid %d", version, res.Version(), os.Getuid())
 	s.Serve(ln)
 }

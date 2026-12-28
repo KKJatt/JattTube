@@ -17,6 +17,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -82,6 +83,8 @@ const notSent = "YouTube did not send the video"
 // Resolver keeps one yt-dlp worker (py/resolver.py) running and asks it two things at a time at most.
 type Resolver struct {
 	python, script, qjs, shipped, engine, cache, ca, proxy string
+	index                                                  string // where new versions come from
+	last                                                   bool   // everything else on the unit goes before this worker
 
 	sem    chan struct{} // two requests at a time
 	mu     sync.Mutex
@@ -126,7 +129,7 @@ func (r *Resolver) leftFor(req map[string]any) *Resolved {
 func NewResolver(cfg *Config, proxy string) *Resolver {
 	return &Resolver{python: cfg.Python, script: filepath.Join(cfg.Dir, "py/resolver.py"), qjs: filepath.Join(cfg.Dir, "kk-qjs"),
 		shipped: filepath.Join(cfg.Dir, "engine"), engine: filepath.Join(cfg.State, "engine"), cache: filepath.Join(cfg.State, "cache"),
-		ca: filepath.Join(cfg.Dir, "cacert.pem"), proxy: proxy, hedge: 2500 * time.Millisecond, sem: make(chan struct{}, 2)}
+		ca: filepath.Join(cfg.Dir, "cacert.pem"), index: "https://pypi.org/pypi/", proxy: proxy, hedge: 2500 * time.Millisecond, sem: make(chan struct{}, 2)}
 }
 
 // another is a second worker with the same parts: a search does not wait for a video that YouTube is slow to give.
@@ -178,6 +181,9 @@ func (r *Resolver) start(dir string) error {
 	}
 	if err = c.Start(); err != nil {
 		return err
+	}
+	if r.last {
+		syscall.Setpriority(syscall.PRIO_PROCESS, c.Process.Pid, 19)
 	}
 	wait := map[int]chan answer{}
 	r.cmd, r.in, r.wait = c, in, wait
@@ -370,6 +376,9 @@ func (r *Resolver) restLocked() {
 	r.idle = time.AfterFunc(10*time.Minute, r.Stop)
 }
 
+// Up: the worker runs.
+func (r *Resolver) Up() bool { r.mu.Lock(); defer r.mu.Unlock(); return r.cmd != nil }
+
 // Warm starts the worker, which takes seconds on the head unit, before it is needed.
 func (r *Resolver) Warm() {
 	r.mu.Lock()
@@ -425,6 +434,8 @@ func (r *Resolver) Version() string {
 // Update downloads the newest yt-dlp and the matching yt-dlp-ejs from PyPI, checks their sha256, tries them, and
 // only then uses them. YouTube changes often; this keeps the player working without a new release of the app.
 func (r *Resolver) Update(ctx context.Context, hc *http.Client) (string, error) {
+	r.upd.Lock() // the button and the one by itself (autoupdate.go) use the same folder
+	defer r.upd.Unlock()
 	type pypi struct {
 		Info struct {
 			Version  string   `json:"version"`
@@ -446,7 +457,7 @@ func (r *Resolver) Update(ctx context.Context, hc *http.Client) (string, error) 
 		}
 		return
 	}
-	main, err := get("https://pypi.org/pypi/yt-dlp/json")
+	main, err := get(r.index + "yt-dlp/json")
 	if err != nil {
 		return "", err
 	}
@@ -457,7 +468,7 @@ func (r *Resolver) Update(ctx context.Context, hc *http.Client) (string, error) 
 	ejs := regexp.MustCompile(`^yt-dlp-ejs\s*==\s*([0-9.]+)`)
 	for _, q := range main.Info.Requires {
 		if m := ejs.FindStringSubmatch(q); m != nil {
-			p, err := get("https://pypi.org/pypi/yt-dlp-ejs/" + m[1] + "/json")
+			p, err := get(r.index + "yt-dlp-ejs/" + m[1] + "/json")
 			if err != nil {
 				return "", err
 			}
@@ -499,17 +510,22 @@ func (r *Resolver) Update(ctx context.Context, hc *http.Client) (string, error) 
 		}
 	}
 	// it must at least load here
-	t := &Resolver{python: r.python, script: r.script, qjs: r.qjs, shipped: tmp, engine: "", cache: r.cache, ca: r.ca, proxy: r.proxy, sem: make(chan struct{}, 2)}
+	t := &Resolver{python: r.python, script: r.script, qjs: r.qjs, shipped: tmp, engine: "", cache: r.cache, ca: r.ca, proxy: r.proxy, last: true, sem: make(chan struct{}, 2)}
 	_, err = t.ask(ctx, map[string]any{"op": "version"})
 	t.Stop()
 	if err != nil {
 		return "", fmt.Errorf("the new version does not run here: %w", err)
 	}
-	r.upd.Lock()
-	defer r.upd.Unlock()
 	for i := 0; i < cap(r.sem); i++ { // nobody asks meanwhile
-		r.sem <- struct{}{}
-		defer func() { <-r.sem }()
+		select {
+		case r.sem <- struct{}{}:
+			defer func() { <-r.sem }()
+		case <-ctx.Done():
+			return "", ctx.Err()
+		}
+	}
+	if ctx.Err() != nil {
+		return "", ctx.Err()
 	}
 	r.Stop()
 	os.RemoveAll(r.engine)

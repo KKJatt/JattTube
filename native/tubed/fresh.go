@@ -40,6 +40,7 @@ func (s *Server) newDrive(d *drive, now time.Time) {
 	if z := asleep(); z-d.slept >= sleptFor {
 		log.Printf("the unit slept %v: a fresh start", (z - d.slept).Round(time.Second))
 		d.slept = z
+		s.touch()
 		s.fresh()
 		if s.acc != nil {
 			s.acc.Old()

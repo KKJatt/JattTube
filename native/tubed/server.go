@@ -36,6 +36,7 @@ type Server struct {
 	mu      sync.Mutex
 	conns   map[*conn]bool
 	lastUse time.Time
+	touched time.Time // somebody asked for something (autoupdate.go)
 	saved   prefs
 	last    lastSeen
 	lastT   time.Time // when it was written
@@ -103,6 +104,7 @@ type prefs struct {
 	Speed  int    `json:"speed,omitempty"` // of the connection the last time, kB/s
 	// what YouTube calls this unit: the first video after a start does not wait for it
 	Visitor string `json:"visitor,omitempty"`
+	Checked int64  `json:"checked,omitempty"` // when the newest yt-dlp was asked for by itself
 }
 
 // save changes what is kept between starts.
@@ -277,6 +279,7 @@ func (s *Server) Serve(ln net.Listener) {
 }
 
 func (s *Server) serve(c *conn) {
+	s.touch()
 	go s.warm()
 	defer func() {
 		s.mu.Lock()
@@ -303,6 +306,9 @@ func (s *Server) serve(c *conn) {
 }
 
 func (s *Server) do(c *conn, r request) {
+	if r.Op != "hb" {
+		s.touch()
+	}
 	bg, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	async := func(f func()) { go func() { defer cancel(); f() }() }
 	switch r.Op {
@@ -572,6 +578,7 @@ func playable(l []Item) []Item {
 
 // search: a link is that video; else a search, without what cannot be played.
 func (s *Server) search(ctx context.Context, q string, first func([]Item)) ([]Item, error) {
+	s.touch()
 	if strings.Contains(q, "youtu.be/") || strings.Contains(q, "youtube.com/") {
 		if m := linkID.FindStringSubmatch(q); m != nil {
 			it := Item{ID: m[1]}
