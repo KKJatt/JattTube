@@ -8,7 +8,7 @@ let glyphs = null;
 
 /** s in characters the fonts have: accents dropped, emoji and other scripts left out. `other` when nothing readable is left. */
 function clean(s, other) {
-    if (!glyphs) glyphs = fonts.get('label', 24, 'a').glyphs;
+    if (!glyphs) glyphs = fonts.get('hmi', 24, 'a').glyphs;
     let out = '';
     for (const ch of String(s || '')) {
         if (glyphs[ch.codePointAt(0)] && ch !== '|') { out += ch; continue; }

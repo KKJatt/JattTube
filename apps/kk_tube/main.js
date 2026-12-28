@@ -74,7 +74,7 @@ mgu.run({
             home = []; homeError = ''; homeBusy = false; homeN++;
             go(first());
         });
-        settings.onChange((k) => { redraw(); if (k === 'quality' || k === 'soundon' || k === 'autoplay' || k === 'lip') push(); });
+        settings.onChange((k) => { redraw(); if (k === 'theme') memo.clear(); if (k === 'quality' || k === 'soundon' || k === 'autoplay' || k === 'lip') push(); });
 
         const go = (i) => {
             if (i === QUEUE && tab !== QUEUE) queueShow = true;
@@ -89,6 +89,8 @@ mgu.run({
 
         /* ---------------- drawing helpers ---------------- */
         const B = { font: 'bold' }, L = { font: 'label' };
+        // a flat theme (Fiona): M Power's plain buttons, 6 px corners and thin lines; the others keep their own look
+        const soft = (t, r) => (t.flat ? Math.min(6, r) : r);
         const spinner = (cv, t, x, y, r) => { moving = true; const a = (Date.now() / 3) % 360; cv.arc(x, y, r - 5, r, a, a + 260, t.sel || t.accent, { round: true }); };
         const icon = (cv, kind, x, y, s, col) => {
             const tri = (d) => cv.quad([[x - d * s * 0.7, y - s], [x + d * s * 0.9, y], [x + d * s * 0.9, y], [x - d * s * 0.7, y + s]], col);
@@ -127,9 +129,9 @@ mgu.run({
             if (!off) cv.target(x - r, y - r, 2 * r, 2 * r, () => { hudT = Date.now(); run(); }, kind, r);
         };
         const pill = (cv, t, x, y, w, h, label, run, key) => {
-            cv.roundRect(x, y, w, h, 8, '#ffffff1f');
-            cv.text(label, x + w / 2, y + h / 2 + h * 0.15, Math.min(26, h * 0.42), t.text, { align: 'center', font: 'label' });
-            cv.target(x, y, w, h, () => { hudT = Date.now(); run(); }, key || label, 8);
+            cv.roundRect(x, y, w, h, soft(t, 8), '#ffffff1f');
+            cv.text(label, x + w / 2, y + h / 2 + h * 0.15, Math.min(26, h * 0.42), t.text, { align: 'center', font: t.flat ? 'bold' : 'label' });
+            cv.target(x, y, w, h, () => { hudT = Date.now(); run(); }, key || label, soft(t, 8));
         };
         // what the last frames had is not worked out again
         const memo = new Map();
@@ -240,8 +242,9 @@ mgu.run({
         const seekBar = (cv, t, x, y, w) => {
             const p = c.p, d = p.duration, at = scrub !== null ? scrub : skipTo !== null ? skipTo : c.pos(), f = d > 0 ? Math.max(0, Math.min(1, at / d)) : 0;
             const S = t.sel || t.accent, h = scrub !== null ? 12 : 8;
-            cv.roundRect(x, y - h / 2, w, h, h / 2, '#ffffff33');
-            if (f > 0) cv.roundRect(x, y - h / 2, Math.max(h, w * f), h, h / 2, S);
+            const er = t.flat ? 1 : h / 2;
+            cv.roundRect(x, y - h / 2, w, h, er, t.flat ? '#ffffff40' : '#ffffff33');
+            if (f > 0) cv.roundRect(x, y - h / 2, Math.max(h, w * f), h, er, S);
             cv.circle(x + w * f, y, scrub !== null ? 17 : 12, '#ffffff');
             cv.text(time(at), x, y + 38, 22, t.text, L);
             cv.text(d > 0 ? time(d) : '', x + w, y + 38, 22, t.dim, { align: 'right', font: 'label' });
@@ -273,7 +276,7 @@ mgu.run({
             if (!quietT) quietT = Date.now();
             if (Date.now() - quietT < 4000 && !/just started/.test(why)) return;       // (gone with the next try, most often)
             const s = wrap(cv, 'No sound yet: ' + why, 22, 1240, 1, L)[0], sw = cv.textWidth(s, 22, L) + 44;
-            cv.roundRect(x - sw / 2, y - 30, sw, 44, 22, '#000000b8');
+            cv.roundRect(x - sw / 2, y - 30, sw, 44, soft(t, 22), '#000000b8');
             cv.text(s, x, y, 22, t.text, { align: 'center', font: 'label' });
         };
         // the car's volume while its knob or the wheel's keys are used: the car's own pop-up is behind this page
@@ -284,7 +287,7 @@ mgu.run({
             if (d < 0 || d > 2200) return;
             const pl = cv.place, over = !!(pl && pl.full), top = over ? -pl.oy / pl.scale : 0, S = t.sel || t.accent;
             const w = 270, h = 40, x = W / 2 - w / 2, y = top + (over ? 18 : 56), my = y + h / 2, bx = x + 46, bw = 166, f = knob.muted ? 0 : knob.v / 100;
-            cv.roundRect(x, y, w, h, h / 2, '#12151ce6');
+            cv.roundRect(x, y, w, h, soft(t, h / 2), t.flat ? withAlpha(t.panelTop, 0.92) : '#12151ce6');
             cv.roundRect(x + 16, my - 4, 6, 8, 1, '#ffffff');
             cv.fill([[x + 20, my - 4], [x + 28, my - 10], [x + 28, my + 10], [x + 20, my + 4]], '#ffffff');
             if (knob.muted) cv.line(x + 14, my + 11, x + 32, my - 11, 3, '#ff4d4d');
@@ -374,13 +377,13 @@ mgu.run({
                 const dur = it.live ? 'LIVE' : it.duration ? time(it.duration) : '';
                 if (dur) {
                     const dw = cv.textWidth(dur, 18, L) + 14;
-                    cv.roundRect(x + w - dw - 6, y + h - 32, dw, 26, 5, it.live ? '#c4001acc' : '#000000cc');
+                    cv.roundRect(x + w - dw - 6, y + h - 32, dw, 26, 5, it.live ? (t.flat ? withAlpha(S, 0.9) : '#c4001acc') : '#000000cc');
                     cv.text(dur, x + w - 13, y + h - 13, 18, '#ffffff', { align: 'right', font: 'label' });
                 }
                 wrap(cv, titleOf(it), 18, w - 4, 2, L).forEach((l, j) => cv.text(l, x + 2, y + h + 20 + j * 20, 18, t.text, L));
                 cv.target(x, y, w, h + 44, () => { c.send('open', { item: it }); go(PLAYER); }, 'res' + i, 6);
                 const inq = added[it.id];
-                cv.circle(x + w - 24, y + 24, 19, inq ? withAlpha(S, 0.95) : '#000000b3');
+                cv.circle(x + w - 24, y + 24, 19, inq ? withAlpha(t.flat ? t.accent2 : S, 0.95) : '#000000b3');
                 if (inq) cv.polyline([[x + w - 33, y + 24], [x + w - 26, y + 31], [x + w - 15, y + 17]], 3, '#ffffff');
                 else { cv.fillRect(x + w - 33, y + 22.5, 18, 3, '#ffffff'); cv.fillRect(x + w - 25.5, y + 15, 3, 18, '#ffffff'); }
             }
@@ -391,13 +394,14 @@ mgu.run({
             const pages = Math.max(1, Math.ceil(results.length / m.per)), left = gridX, right = gridX + sw;
             resPage = Math.min(resPage, pages - 1);
             const paged = !keyboard && !busy && pages > 1, fw = keyboard ? sw : sw - 210 - (paged ? 330 : 0);
-            cv.roundRect(left, 54, fw, 54, 10, '#ffffff14');
-            cv.strokeRoundRect(left, 54, fw, 54, 10, 1.5, keyboard ? S : '#ffffff33');
+            cv.roundRect(left, 54, fw, 54, soft(t, 10), '#ffffff14');
+            if (t.flat) cv.fillRect(left, 106, fw, 2, keyboard ? S : t.line);
+            else cv.strokeRoundRect(left, 54, fw, 54, 10, 1.5, keyboard ? S : '#ffffff33');
             let q = query;
             while (q && cv.textWidth(q, 28, L) > fw - 50) q = q.slice(1);
             cv.text(q || 'Search YouTube', left + 20, 91, 28, query ? t.text : t.dim, L);
-            if (keyboard && query && Date.now() % 1000 < 550) cv.fillRect(left + 24 + cv.textWidth(q, 28, L), 66, 3, 32, S);
-            cv.target(left, 54, fw, 54, () => { keyboard = true; }, 'field', 10);
+            if (keyboard && query && Date.now() % 1000 < 550) cv.fillRect(left + 24 + cv.textWidth(q, 28, L), 66, 3, 32, t.flat ? t.accent2 : S);
+            cv.target(left, 54, fw, 54, () => { keyboard = true; }, 'field', soft(t, 10));
             if (keyboard) return drawKeys(cv, t);
             pill(cv, t, left + fw + 15, 54, 195, 54, 'New search', () => { query = ''; keyboard = true; }, 'new');
             if (paged) pager(cv, t, right, resPage, pages, (p) => { resPage = p; });
@@ -450,6 +454,8 @@ mgu.run({
             if (pages > 1) pager(cv, t, right, homePage, pages, (p) => { homePage = p; });
             return drawGrid(cv, t, home, homePage, m);
         };
+        /** the thin line under a panel's heading */
+        const rule = (cv, t, x, w) => { if (t.flat) cv.fillRect(x, 141, w, 1.5, t.line); };
         const drawSignIn = (cv, t) => {
             const C = { align: 'center', font: 'label' };
             if (acc.state !== 'code') {
@@ -458,12 +464,12 @@ mgu.run({
                 if (wait) { spinner(cv, t, W / 2, 330, 30); pill(cv, t, W / 2 - 80, 400, 160, 56, 'Cancel', () => c.send('signcancel'), 'signcancel'); return; }
                 if (why || off) cv.text(wrap(cv, off ? "No internet. Connect the car to the phone's hotspot in MGU Store settings." : why, 24, 1300, 1, L)[0], W / 2, 290, 24, t.warn, C);
                 const w = 380, S = t.sel || t.accent;
-                cv.roundRect(W / 2 - w / 2, 324, w, 72, 10, withAlpha(S, 0.85));
+                cv.roundRect(W / 2 - w / 2, 324, w, 72, soft(t, 10), t.flat ? S : withAlpha(S, 0.85));
                 cv.text(why ? 'Get a new code' : 'Sign in to YouTube', W / 2, 370, 29, '#ffffff', { align: 'center', font: 'bold' });
-                cv.target(W / 2 - w / 2, 324, w, 72, () => c.send('signin'), 'signin', 10);
+                cv.target(W / 2 - w / 2, 324, w, 72, () => c.send('signin'), 'signin', soft(t, 10));
                 return;
             }
-            G.panel(cv, t, 20, 56, 740, 440);
+            G.panel(cv, t, 20, 56, 740, 440); rule(cv, t, 44, 692);
             cv.text('Scan with your phone', 44, 98, 32, t.text, B);
             cv.text('Any phone, with the camera. Google calls JattTube "YouTube on TV".', 44, 130, 21, t.dim, L);
             drawQR(cv, acc.qr, 44, 152, 324);
@@ -473,14 +479,14 @@ mgu.run({
                 cv.text(String(i + 1), 408, y - 1, 20, t.text, { align: 'center', font: 'bold' });
                 q.forEach((l, j) => cv.text(l, 438, y + j * 30, 24, t.text, L));
             });
-            G.panel(cv, t, 780, 56, 800, 440);
+            G.panel(cv, t, 780, 56, 800, 440); rule(cv, t, 804, 752);
             const cx = 1180, left = Math.max(0, Math.round((acc.left || 0) - (Date.now() - accT) / 1000));
             cv.text('Or type it in', 804, 98, 32, t.text, B);
             cv.text('On any phone or computer, open this address:', 804, 130, 21, t.dim, L);
             const at = String(acc.at || '').replace(/^https?:\/\/(www\.)?/, ''), fit = (s, size) => { while (size > 24 && cv.textWidth(s, size, B) > 740) size -= 2; return size; };
             cv.text(at, cx, 206, fit(at, 56), t.text, { align: 'center', font: 'bold', literal: true });
             cv.text('and enter this code:', cx, 252, 22, t.dim, C);
-            cv.text(acc.code, cx, 334, fit(acc.code, 76), t.sel || t.accent, { align: 'center', font: 'bold', literal: true });
+            cv.text(acc.code, cx, 334, fit(acc.code, 76), t.flat ? t.text : t.sel || t.accent, { align: 'center', font: 'bold', literal: true });
             cv.text(left > 90 ? 'Good for ' + Math.round(left / 60) + ' more minutes. The videos show by themselves.' : 'Good for ' + left + ' more seconds.', cx, 384, 21, left > 90 ? t.dim : t.warn, C);
             pill(cv, t, cx - 235, 412, 260, 60, 'Get a new code', () => c.send('signin'), 'signin');
             pill(cv, t, cx + 45, 412, 190, 60, 'Cancel', () => c.send('signcancel'), 'signcancel');
@@ -499,10 +505,10 @@ mgu.run({
                 if (h.toLowerCase() === q.toLowerCase() || !/^[\x20-\u024f]+$/.test(h)) continue; // (letters the car's font has)
                 const text = wrap(cv, h, 23, 380, 1, L)[0], w = Math.max(110, Math.ceil(cv.textWidth(text, 23, L)) + 40);
                 if (x + w > 1485) break;
-                cv.roundRect(x, 114, w, 48, 24, '#ffffff0d');
-                cv.strokeRoundRect(x, 114, w, 48, 24, 1.5, '#ffffff2e');
+                cv.roundRect(x, 114, w, 48, soft(t, 24), '#ffffff0d');
+                cv.strokeRoundRect(x, 114, w, 48, soft(t, 24), t.flat ? 1 : 1.5, t.flat ? t.line : '#ffffff2e');
                 cv.text(text, x + w / 2, 146, 23, t.text, { align: 'center', font: 'label', literal: true });
-                cv.target(x, 114, w, 48, () => { query = h; search(); }, 'hint ' + h, 24);
+                cv.target(x, 114, w, 48, () => { query = h; search(); }, 'hint ' + h, soft(t, 24));
                 x += w + 12;
             }
         };
@@ -510,9 +516,9 @@ mgu.run({
             drawHints(cv, t);
             const y0 = 170, ph = 68, kh = 60, type = (ch) => { if (query.length < 80) query += ch; };
             const key = (x, y, w, label, run, lit) => {
-                cv.roundRect(x, y, w, kh, 10, lit ? withAlpha(t.sel || t.accent, 0.85) : '#ffffff17');
-                cv.text(label, x + w / 2, y + 40, 28, '#ffffff', { align: 'center', font: 'label', literal: true });
-                cv.target(x, y, w, kh, run, 'key ' + label, 10);
+                cv.roundRect(x, y, w, kh, soft(t, 10), lit ? withAlpha(t.sel || t.accent, t.flat ? 1 : 0.85) : '#ffffff17');
+                cv.text(label, x + w / 2, y + 40, 28, '#ffffff', { align: 'center', font: t.flat && label.length > 1 ? 'bold' : 'label', literal: true });
+                cv.target(x, y, w, kh, run, 'key ' + label, soft(t, 10));
             };
             KEYS.forEach((row, r) => {
                 const w = 128, p = 138, x0 = (W - (row.length * p - 10)) / 2;
@@ -568,16 +574,18 @@ mgu.run({
             c.queue.forEach((it, i) => {
                 const y = top + i * STEP - queueY, on = i === p.index;
                 if (y + ROW < top || y > bottom) return;
-                cv.roundRect(lx, y, rx - lx, ROW, 10, on ? withAlpha(S, 0.28) : '#ffffff0d');
+                if (!t.flat) cv.roundRect(lx, y, rx - lx, ROW, 10, on ? withAlpha(S, 0.28) : '#ffffff0d');
+                else if (on) { cv.roundRect(lx, y, rx - lx, ROW, 6, '#ffffff14'); cv.fillRect(lx, y, 4, ROW, S); }
+                else if (i && i !== p.index + 1) cv.fillRect(lx, y - (STEP - ROW) / 2 - 1, rx - lx, 1.5, t.line);
                 if (on) icon(cv, p.state === 'playing' ? 'play' : 'pause', lx + 36, y + ROW / 2, 12, t.text);
                 else cv.text(String(i + 1), lx + 36, y + 39, 24, t.dim, { align: 'center', font: 'label' });
                 cv.text(wrap(cv, titleOf(it), 25, rx - lx - 620, 1, L)[0], lx + 80, y + 40, 25, t.text, L);
                 cv.text(wrap(cv, clean(it.channel), 21, 250, 1, L)[0], rx - 510, y + 39, 21, t.dim, L);
                 cv.text(it.duration ? time(it.duration) : '', rx - 135, y + 39, 21, t.dim, { align: 'right', font: 'label' });
                 if (y >= top && y + ROW <= bottom + 1) {
-                    cv.target(lx, y, rx - lx - 120, ROW, () => { if (on && p.state !== 'error') c.send('play'); else c.send('jump', { i, id: it.id }); go(PLAYER); }, 'q' + i, 10);
+                    cv.target(lx, y, rx - lx - 120, ROW, () => { if (on && p.state !== 'error') c.send('play'); else c.send('jump', { i, id: it.id }); go(PLAYER); }, 'q' + i, soft(t, 10));
                     cv.line(rx - 70, y + 22, rx - 52, y + 40, 3, t.dim); cv.line(rx - 52, y + 22, rx - 70, y + 40, 3, t.dim);
-                    cv.target(rx - 104, y, 100, ROW, () => c.send('remove', { i, id: it.id }), 'x' + i, 10);
+                    cv.target(rx - 104, y, 100, ROW, () => c.send('remove', { i, id: it.id }), 'x' + i, soft(t, 10));
                 }
             });
             cv.noclip();
@@ -628,11 +636,11 @@ mgu.run({
             const C = { align: 'center', font: 'label' };
             const head = (x, title, sub) => { cv.text(title, x, 98, 32, t.text, B); cv.text(sub, x, 130, 21, t.dim, L); };
             // the phone that gives the car its internet: the code is all it takes
-            G.panel(cv, t, 20, 56, 860, 440);
+            G.panel(cv, t, 20, 56, 860, 440); rule(cv, t, 44, 812);
             head(44, 'Control it from your phone', 'Scan with the camera. No app needed.');
             if (url) drawQR(cv, url, 44, 152, 324);
             else {
-                cv.roundRect(44, 152, 324, 324, 12, '#ffffff0d');
+                cv.roundRect(44, 152, 324, 324, soft(t, 12), '#ffffff0d');
                 if (page.why || off) wrap(cv, off ? 'No internet' : 'Not possible right now', 26, 290, 2, B).forEach((l, i) => cv.text(l, 206, 310 + i * 32, 26, t.dim, { align: 'center', font: 'bold' }));
                 else spinner(cv, t, 206, 314, 30);
             }
@@ -645,7 +653,7 @@ mgu.run({
                 wrap(cv, say, 24, 440, 5, L).forEach((l, i) => cv.text(l, 400, 196 + i * 34, 24, off || page.why ? t.warn : t.dim, L));
             }
             // any other phone, wherever it has its internet from
-            G.panel(cv, t, 900, 56, 680, 440);
+            G.panel(cv, t, 900, 56, 680, 440); rule(cv, t, 924, 632);
             head(924, 'Use the YouTube app', 'For anyone in the car, on their own data. This is the TV code:');
             const cx = 1240, y = 200;
             if (off) cv.text('No internet', cx, y, 34, t.text, { align: 'center', font: 'bold' });
@@ -751,12 +759,12 @@ mgu.run({
         /* ---------------- rows of our own in Settings ---------------- */
         ctx.settingsRow({
             label: 'About JattTube',
-            value: 'Version ' + (ctx.spec.version || '0.3.2'),
+            value: 'Version ' + (ctx.spec.version || '0.3.3'),
             open: () => cardSheet({
                 title: 'About JattTube',
                 heading: 'JattTube was made by KKJatt',
                 subtitle: 'USA Hummer H2 Edition  ·  Full-screen passenger YouTube for BMW MGU',
-                rows: [['CREATOR', 'KKJatt'], ['APP', 'JattTube'], ['VERSION', ctx.spec.version || '0.3.2']],
+                rows: [['CREATOR', 'KKJatt'], ['APP', 'JattTube'], ['VERSION', ctx.spec.version || '0.3.3']],
                 note: 'JattTube was made by KKJatt. Works parked or in motion with phone remote support.',
                 actions: [],
             }),
