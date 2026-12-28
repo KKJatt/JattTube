@@ -352,3 +352,88 @@ func indexAfter(s, x string) int {
 	}
 	panic(x)
 }
+
+// stops: how long it stood still in all, and how long the sound's clock ran without a new picture, over d.
+func stops(c *carRig, v *viewer, d time.Duration) (stopped, alone float64) {
+	const step = 20 * time.Millisecond
+	for end := time.Now().Add(d); time.Now().Before(end); time.Sleep(step) {
+		v.mu.Lock()
+		last := v.sight[len(v.sight)-1].at
+		v.mu.Unlock()
+		if c.p.Snapshot().State != Playing {
+			stopped += step.Seconds()
+		} else if gap := time.Since(last).Seconds(); gap > alone {
+			alone = gap
+		}
+	}
+	return
+}
+
+// The connection gets much worse: a smaller picture is there before the one that plays runs out, and nothing stops.
+func TestPictureDropsInTime(t *testing.T) {
+	c, l, v := ladderRig(t, 9000*kbit)
+	c.p.Open(Item{ID: "ladderaaaaa"})
+	c.playing()
+	time.Sleep(10 * time.Second)
+	at := time.Now()
+	l.set(700 * kbit)
+	stopped, _ := stops(c, v, 25*time.Second)
+	_, _, stand, h := v.report(t, "much worse", at)
+	if stopped > 0.1 || stand > 0.4 || h >= 720 {
+		t.Errorf("stopped for %.1f s, stood %.1f s, %dp", stopped, stand, h)
+	}
+}
+
+// Away for longer than what is ready: picture and sound stop together, wait together, and go on together.
+func TestPictureAndSoundStopTogether(t *testing.T) {
+	c, l, v := ladderRig(t, 4000*kbit)
+	c.p.Open(Item{ID: "ladderaaaaa"})
+	c.playing()
+	time.Sleep(4 * time.Second)
+	l.set(0)
+	stopped, alone := stops(c, v, 25*time.Second)
+	t.Logf("stopped for %.1f s, the sound alone for %.2f s", stopped, alone)
+	if stopped < 10 || alone > 0.5 {
+		t.Error("the sound went on without the picture")
+	}
+	if s := c.p.Snapshot().State; s != Loading {
+		t.Errorf("it is %s", s)
+	}
+	l.set(4000 * kbit)
+	until(t, "both go on", 6*time.Second, func() bool { return c.p.Snapshot().State == Playing })
+	at := time.Now()
+	time.Sleep(3 * time.Second)
+	if worst, _, stand, _ := v.report(t, "on again", at); worst > 0.1 || stand > 0.5 {
+		t.Error("not in step")
+	}
+}
+
+// A better picture that does not come fast enough is given up, and the smaller one plays on as if nothing was.
+func TestPictureTriedTooEarly(t *testing.T) {
+	c, l, v := ladderRig(t, 700*kbit)
+	c.p.Open(Item{ID: "ladderaaaaa"})
+	c.playing()
+	l.set(4000 * kbit)
+	until(t, "a better one is tried", 25*time.Second, func() bool {
+		return len(c.p.streams.pictures()) > 1
+	})
+	at := time.Now()
+	l.set(450 * kbit)
+	stopped, _ := stops(c, v, 14*time.Second)
+	_, _, stand, h := v.report(t, "tried too early", at)
+	if stopped > 0.1 || stand > 0.4 || h != 240 {
+		t.Errorf("stopped for %.1f s, stood %.1f s, %dp", stopped, stand, h)
+	}
+}
+
+// pictures: the picture streams there are now.
+func (s *Streams) pictures() (l []*source) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, x := range s.m {
+		if !x.audio {
+			l = append(l, x)
+		}
+	}
+	return
+}

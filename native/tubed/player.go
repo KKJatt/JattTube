@@ -923,7 +923,7 @@ func (p *Player) pictureFirst(x *source) bool {
 			return false
 		}
 		have, end, _ := tape.Ready(p.clock.Pos())
-		most := 60.0
+		most := 30.0
 		if !p.clock.Runs() { // nothing plays yet: both begin sooner
 			most = 25
 		}

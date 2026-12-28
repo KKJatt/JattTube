@@ -224,7 +224,7 @@ func (s *Server) Serve(ln net.Listener) {
 		k := 0
 		for range time.Tick(time.Second) {
 			if k++; k%60 == 0 { // seldom: it is flash memory
-				v := int(s.p.streams.Speed() / 1000)
+				v := int(s.p.streams.Usual() / 1000)
 				s.mu.Lock()
 				was := s.saved.Speed
 				s.mu.Unlock()
