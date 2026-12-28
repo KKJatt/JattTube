@@ -48,10 +48,10 @@ func (p *Player) limit() int {
 
 // choose: the best that plays without waiting, from what is known by now.
 func (p *Player) choose(l []*level) int {
-	speed := p.streams.Speed()
+	speed, known := p.streams.Speed(), p.streams.Known()
 	most := p.limit()
 	for k, v := range l {
-		if k == len(l)-1 || (speed == 0 || v.need*1.3 <= speed) && (most == 0 || v.st.H <= most) {
+		if k == len(l)-1 || (!known || v.need*safe <= speed) && (most == 0 || v.st.H <= most) {
 			return k
 		}
 	}
@@ -178,11 +178,20 @@ func (p *Player) put(gen int, f *film) bool {
 }
 
 const (
-	dryFor    = 700 * time.Millisecond // without a picture this long: the sound waits too
+	stopFor   = 200 * time.Millisecond // no picture there for this long: the sound stops with it
+	dryFor    = 700 * time.Millisecond // the same for one that only runs late
 	lateMost  = 0.35                   // seconds the picture may be behind
-	dryMost   = 10 * time.Second       // but no longer than this: it has minutes ready, the picture joins it later
+	dryMost   = 10 * time.Second       // waiting for more after the picture that is there: no longer than this
 	slowFor   = 2500 * time.Millisecond
-	riseLeast = 15 * time.Second
+	riseLeast = 8 * time.Second // between two steps up (Shaka Player's switchInterval)
+
+	// The rules of the open players: as hls.js does it, a version is taken when it needs 0.7 of the connection at most, and
+	// left when the picture would run out, not once it has.
+	safe     = 1.4
+	runsOut  = 12.0 // seconds until the picture runs out: a smaller one is loaded now
+	riseFrom = 16.0 // seconds ready before a better one is tried
+	riseIn   = 6.0  // and it is loaded this long before its turn
+	riseHas  = 4.0  // what it must have ready then: else the smaller one, still there, goes on
 )
 
 // video shows the pictures while the gate is open, and only then. ctx ends it. first: closed once the first one is on
@@ -224,22 +233,55 @@ func (p *Player) video(ctx context.Context, gen int, r *Resolved, first chan str
 		if run {
 			at += lead + more
 		}
+		if r.Duration > 0 { // a decoder started after the end has no picture
+			at = min(at, max(0, r.Duration-3))
+		}
 		if to != k {
 			log.Printf("picture: %dp now (the connection gives %.0f kB/s)", l[to].st.H, p.streams.Speed()/1000)
 		}
-		if to > k && l[k].url != "" { // the connection is this one's now
+		if to != k && l[k].url != "" { // the connection is this one's now
 			p.streams.Rest(l[k].url)
 		}
 		k, opened = to, time.Now()
 		nx = p.roll(ctx, v, to, math.Max(0, at))
 	}
+	// how long there are pictures from now on: what is ready of the one that takes over counts from its turn on
 	stock := func() (float64, bool) {
 		_, at := running()
-		return p.streams.Stock(l[k].url, math.Max(0, at), r.Duration)
+		at = math.Max(0, at)
+		from := at
+		if nx != nil {
+			from = max(at, nx.from)
+		}
+		s, all := p.streams.Stock(l[k].url, from, r.Duration)
+		return s + from - at, all
+	}
+	// left: what the shown one still has
+	left := func() float64 {
+		if cur == nil || l[cur.k].url == "" {
+			return 0
+		}
+		_, at := running()
+		s, _ := p.streams.Stock(l[cur.k].url, math.Max(0, at), r.Duration)
+		return s
 	}
 	var dry, late, held, shown, last time.Time
 	begun, fresh, flow := false, false, 0
 	rise, rose := riseLeast, time.Time{} // a better picture is tried after this long; when the last one was
+	stay := func() {                     // the better one does not come fast enough: the smaller one goes on, with all it has
+		nx.cancel()
+		p.streams.Drop(l[k].url)
+		nx, k = nil, cur.k
+		u := p.streams.Add(r.ID, false, l[k].st)
+		p.mu.Lock()
+		if gen == p.gen {
+			p.shownURL = u
+		}
+		p.mu.Unlock()
+		look, opened = time.Now(), time.Now()
+		rise = min(rise*2, 4*time.Minute)
+		log.Printf("picture: stays at %dp", l[k].st.H)
+	}
 	begin := func() {
 		if !begun {
 			begun = true
@@ -273,11 +315,20 @@ func (p *Player) video(ctx context.Context, gen int, r *Resolved, first chan str
 				p.lead = min(3, max(0.15, p.lead*0.5+time.Since(nx.born).Seconds()*0.6))
 				p.mu.Unlock()
 			}
-			if cur == nil || !run || nx.pts() <= now+0.005 || cur.over {
+			if cur != nil && nx.k < cur.k && run && nx.pts() <= now+0.005 && !cur.over {
+				if s, all := stock(); !all && s < riseHas {
+					stay()
+					continue
+				}
+			}
+			if cur == nil || !run && nx.pts() <= now+0.5 || run && nx.pts() <= now+0.005 || cur.over {
 				if cur != nil {
 					cur.cancel()
-					if cur.k != nx.k {
-						p.streams.Drop(l[cur.k].url)
+				}
+				for i, v := range l { // the ones given up on the way too
+					if i != nx.k && v.url != "" {
+						p.streams.Drop(v.url)
+						v.url = ""
 					}
 				}
 				cur, nx, fresh, wait = nx, nil, true, 500*time.Millisecond
@@ -339,7 +390,11 @@ func (p *Player) video(ctx context.Context, gen int, r *Resolved, first chan str
 			if dry.IsZero() {
 				dry = time.Now()
 			}
-			if time.Since(dry) > dryFor && held.IsZero() && flow > 30 {
+			most := dryFor
+			if cur == nil || !cur.ready() {
+				most = stopFor
+			}
+			if time.Since(dry) > most && held.IsZero() && flow > 30 {
 				held, flow = time.Now(), 0
 				p.hold(gen, true)
 				if nx != nil { // from where the sound stands now
@@ -361,32 +416,48 @@ func (p *Player) video(ctx context.Context, gen int, r *Resolved, first chan str
 				f = nx
 			}
 			s, all := stock()
-			if f != nil && f.ready() && (all || s >= 4) || time.Since(held) > dryMost {
+			if f != nil && f.ready() && (all || s >= 4 || s >= 2 && p.streams.Speed() >= l[k].need*safe || time.Since(held) > dryMost) { // never the sound alone
 				held = time.Time{}
 				p.hold(gen, false)
 			}
 		}
 		// the connection is too slow for this one
-		if k < len(l)-1 && time.Since(opened) > 1200*time.Millisecond {
-			if s, all := stock(); !all && s < 2 {
-				if v := p.streams.Speed(); v > 0 && v < l[k].need*1.1 {
+		if time.Since(opened) > 1200*time.Millisecond && (k < len(l)-1 || nx != nil && cur != nil && k < cur.k) {
+			if s, all := stock(); !all {
+				v, need := p.streams.Speed(), l[k].need
+				out, least := s < 2, need*1.1 // a paused one has time
+				if !begun { // nothing plays yet, and what is loaded first decides how well a gap is got over
+					least = need * safe
+				}
+				if run && v < need {
+					out = s/(1-v/need) < runsOut
+				}
+				switch {
+				case !out || v >= least || !p.streams.Known():
+				case nx != nil && cur != nil && k < cur.k:
+					stay()
+				default:
 					look = time.Now()
 					if !rose.IsZero() && time.Since(rose) < time.Minute { // it was too early
 						rise = min(rise*2, 4*time.Minute)
 					}
-					open(max(k+1, p.choose(l)), 0)
+					p.mu.Lock()
+					lead := p.lead
+					p.mu.Unlock()
+					open(max(k+1, p.choose(l)), max(0, left()-lead-1)) // first what is ready of this one
 				}
 			}
 		}
 		// a better one, once the connection has long been good enough
-		if run && k > 0 && nx == nil && time.Since(look) > rise {
+		if run && k > 0 && nx == nil && cur != nil && time.Since(look) > rise && (r.Duration <= 0 || r.Duration-now > 20) {
 			look = time.Now()
-			most := p.limit()
-			if s, all := stock(); (all || s > 20) && p.streams.Speed() > l[k-1].need*1.8 && (most == 0 || l[k-1].st.H <= most) {
-				if rose = time.Now(); rose.Sub(opened) > 2*time.Minute { // steady for long
-					rise = riseLeast
+			if s, all := stock(); all || s > riseFrom {
+				if to := p.choose(l); to < k {
+					if rose = time.Now(); rose.Sub(opened) > 2*time.Minute { // steady for long
+						rise = riseLeast
+					}
+					open(to, riseIn)
 				}
-				open(k-1, 2)
 			}
 		}
 

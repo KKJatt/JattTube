@@ -76,7 +76,7 @@ func NewStreams(n *Net) (*Streams, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Streams{net: n, base: "http://" + ln.Addr().String() + "/", m: map[string]*source{}, chunk: 1 << 20, ahead: 24 << 20, stall: 7 * time.Second}
+	s := &Streams{net: n, base: "http://" + ln.Addr().String() + "/", m: map[string]*source{}, chunk: 1 << 20, ahead: 32 << 20, stall: 7 * time.Second}
 	go http.Serve(ln, s)
 	return s, nil
 }
@@ -288,8 +288,22 @@ func (s *Streams) Expect(v float64) {
 func (s *Streams) Speed() float64 {
 	s.meter.mu.Lock()
 	defer s.meter.mu.Unlock()
+	v := min(s.meter.rate, s.meter.now)
+	if d := time.Since(s.meter.t).Seconds(); s.meter.on > 0 && d > 1.5 { // nothing has come since
+		v = min(v, float64(s.meter.n)/d)
+	}
+	return v
+}
+
+// Usual is Speed without the gaps: what to begin with next time.
+func (s *Streams) Usual() float64 {
+	s.meter.mu.Lock()
+	defer s.meter.mu.Unlock()
 	return min(s.meter.rate, s.meter.now)
 }
+
+// Known: whether anything was ever measured; Speed is 0 too while the connection stands still.
+func (s *Streams) Known() bool { s.meter.mu.Lock(); defer s.meter.mu.Unlock(); return s.meter.rate > 0 }
 
 /* ---------------- one stream ---------------- */
 
