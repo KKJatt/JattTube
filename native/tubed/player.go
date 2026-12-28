@@ -100,6 +100,9 @@ type Player struct {
 	carOn   bool // and plays it
 
 	held     bool    // no picture to go on with: the sound waits (picture.go)
+	weak     bool    // because of the connection, not of the head unit
+	seen     int     // lines of the picture that is shown
+	seenURL  string  // and its stream
 	lip      float64 // the picture so much ahead of the sound's clock (the Picture timing setting)
 	lead     float64 // what a decoder's start takes
 	most     int     // no higher picture than this: the head unit did not keep up
@@ -144,6 +147,9 @@ type Snapshot struct {
 	Car      bool    `json:"car,omitempty"` // the car's player has the sound: its volume knob counts
 	More     bool    `json:"more"`          // there is a next one: in the queue, or autoplay's
 	W        int     `json:"w"`
+	Q        int     `json:"q,omitempty"`    // how many lines the shown picture has: 480 for 480p
+	Buf      float64 `json:"buf,omitempty"`  // seconds of picture ready from here on
+	Weak     bool    `json:"weak,omitempty"` // it stands still because the connection is too weak
 	H        int     `json:"h"`
 	listID   string
 	ctt      string
@@ -162,6 +168,12 @@ func (p *Player) Snapshot() Snapshot {
 		}
 		if p.cur != nil && p.cur.Video != nil {
 			s.W, s.H = p.cur.Video.W, p.cur.Video.H
+		}
+		if p.showing {
+			s.Q, s.Weak = p.seen, p.held && p.weak
+			if p.seenURL != "" {
+				s.Buf, _ = p.streams.Stock(p.seenURL, s.Pos, s.Duration)
+			}
 		}
 	}
 	return s

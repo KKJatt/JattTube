@@ -33,7 +33,7 @@ const S = {
     async queue() { await S.results(); for (const i of [0, 1, 5, 6]) await target('res' + i).then(() => tabTo(2)); await wait(1500); await tabTo(3); await wait(500); },
     async nosound() { await S.playing(); await wait(9000); },
     async knob() { await S.playing(); await wait(6500); fs.writeFileSync(process.env.KNOB, JSON.stringify({ event: 'mainSinkSoundPropertyChanged', body: { sinkID: 1, soundProperty: { type: 44, value: 42 } } })); await wait(700); },
-    async report() { await S.settings(); const i = hu.display.sheet.rows().findIndex((x) => x.label === 'Sound check'); hu.display.sheet.focus = i; hu.display.sheet.choose(); await wait(900); },
+    async report() { await S.settings(); for (const l of ['Help', 'Sound check']) { const s = hu.display.sheet.child || hu.display.sheet; s.focus = s.rows().findIndex((x) => x.label === l); s.choose(); } await wait(900); },
     async whole() { await S.playing(); hu.ctx.settings.set('hidebars', true); await wait(6500); },
     async wholefill() { await S.playing(); hu.ctx.settings.set('size', 'fill'); hu.ctx.settings.set('hidebars', true); await wait(6500); },
     async wholetap() { await S.whole(); await tap(700, 200); await wait(1500); },

@@ -396,8 +396,8 @@ func TestPictureAndSoundStopTogether(t *testing.T) {
 	if stopped < 10 || alone > 0.5 {
 		t.Error("the sound went on without the picture")
 	}
-	if s := c.p.Snapshot().State; s != Loading {
-		t.Errorf("it is %s", s)
+	if s := c.p.Snapshot(); s.State != Loading || !s.Weak || s.Q == 0 {
+		t.Errorf("it is %s, weak %v, %dp", s.State, s.Weak, s.Q)
 	}
 	l.set(4000 * kbit)
 	until(t, "both go on", 6*time.Second, func() bool { return c.p.Snapshot().State == Playing })
@@ -405,6 +405,9 @@ func TestPictureAndSoundStopTogether(t *testing.T) {
 	time.Sleep(3 * time.Second)
 	if worst, _, stand, _ := v.report(t, "on again", at); worst > 0.1 || stand > 0.5 {
 		t.Error("not in step")
+	}
+	if s := c.p.Snapshot(); s.Weak || s.Buf < 1 {
+		t.Errorf("weak %v, %.1f s ready", s.Weak, s.Buf)
 	}
 }
 

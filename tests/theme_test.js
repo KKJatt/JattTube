@@ -28,6 +28,8 @@ const quiet = { info() {}, debug() {}, warn() {}, error(...a) { errors.push(a); 
     const file = path.join(dir, 'settings.json'), open = () => headUnit(dist, { dataDir: dir, log: quiet, image: () => Promise.resolve() }).settings;
     fs.writeFileSync(file, JSON.stringify({ theme: 'amber', _themeV: 2, size: 'fit', _reset_size: 1, quality: '720', _reset_quality: 1, hidebars: false, _reset_hidebars: 1 }));
     const s = open(); ok(s.get('theme') === 'fiona', 'an update shows Fiona'); ok(s.get('size') === 'fit' && s.get('quality') === '720' && s.get('hidebars') === false, 'and leaves the other settings');
+    s.set('quality', '1080p', 'user'); ok(open().get('quality') === '1080p', '1080p can be chosen');
+    fs.writeFileSync(file, JSON.stringify(Object.assign(JSON.parse(fs.readFileSync(file, 'utf8')), { quality: '1080' }))); ok(open().get('quality') === 'auto', 'the old default is Automatic now');
     s.set('theme', 'ice', 'user'); ok(open().get('theme') === 'ice', 'a pick after that stays');
 }
 const themes = require(path.join(kit, 'themes')), fonts = require(path.join(kit, 'fonts'));
@@ -65,6 +67,7 @@ hu.start();
 (async () => {
     for (let i = 0; i < 40 && !sock; i++) await wait(50);
     ok(hu.ctx.theme().name === 'Fiona', 'a fresh install: Fiona');
+    await draw(); ok(last('set').height === (process.argv[2] === '1920x720' ? 720 : 1080), 'as many lines as the screen has: ' + last('set').height);
     for (const p of Object.keys(PAGES)) {
         const seen = {};
         for (const id of themes.ids()) {

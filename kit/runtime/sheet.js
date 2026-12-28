@@ -14,6 +14,7 @@
  *   listSheet(settings)     the app's settings: a row per setting, a list of values to pick from; opts.extra: the
  *                           app's own rows at the very bottom ({ label, value, open() -> a sheet shown in its place,
  *                           its Back / 'close' back to the settings })
+ *                           opts.inner: a list opened by such a row (opts.extra alone, settings { schema: [] })
  *   cardSheet(spec)         a card: title, rows of label and value, action buttons
  *   list(), pill()          the settings' scrolling rows and round buttons, for an app's own sheets
  */
@@ -154,8 +155,10 @@ function listSheet(settings, title, opts) {
         if (!group) extra().forEach((x) => out.push({ extra: x }));
         return out;
     };
+    const inner = !!(opts && opts.inner);
     const sh = {
         title: title || 'Settings',
+        ownBack: inner,
         focus: 0, open: null, sub: 0,        // open: the setting whose values are listed
         group: null, gfocus: 0,              // group: the group whose settings are listed (focus kept in gfocus)
         controller: false,                  // the controller was used: show where it is
@@ -194,8 +197,8 @@ function listSheet(settings, title, opts) {
             // a switch that hid settings below the focus ("when"): the focus stays on the list
             if (!this.open) this.focus = Math.min(this.focus, rows.length - 1);
             // the header's tab names the sheet; a value list names its setting here
-            if (this.open || this.group) {
-                const head = this.open ? this.open.label : this.group;
+            if (this.open || this.group || inner) {
+                const head = this.open ? this.open.label : this.group || this.title;
                 r.text(head, 44, TOP + 40, 32, t.text, { font: 'bold' });
                 r.text('JattTube was made by KKJatt', 44 + r.textWidth(head, 32, { font: 'bold' }) + 28, TOP + 39, 22, t.dim);
             } else if (version) {
@@ -207,13 +210,13 @@ function listSheet(settings, title, opts) {
             // Back (a value list) / Done (the settings): top right
             const bw = 150, bx = W - 40 - bw, by = TOP + 8;
             // (the controller reaches it turning up from the first row: place -1)
-            pill(r, t, bx, by, bw, 46, this.open || this.group ? 'Back' : 'Done', this.controller && (this.open ? this.sub : this.focus) === -1);
+            pill(r, t, bx, by, bw, 46, this.open || this.group || inner ? 'Back' : 'Done', this.controller && (this.open ? this.sub : this.focus) === -1);
             targets.push({ x: bx - 10, y: by - 6, w: bw + 20, h: 58, act: () => this.back() });
             const rects = list(r, t, this.key(), rows, this.open ? this.sub : this.focus, TOP + 74, this.controller);
             rects.forEach((q) => targets.push(Object.assign(q, { act: () => { if (q.help) { this.focus = q.i; this.child = helpSheet(entries(this.group)[q.i]); return null; } if (this.open) this.sub = q.i; else this.focus = q.i; return this.choose(); } })));
             return targets;
         },
-        key() { return this.open ? 'v_' + this.open.key : this.group ? 'g_' + this.group : 'settings'; },
+        key() { return this.open ? 'v_' + this.open.key : this.group ? 'g_' + this.group : inner ? 'i_' + this.title : 'settings'; },
         /** the controller is on Done / Back: pushed up from here it goes to the header's tabs */
         top() { if (this.child) return this.child.top ? this.child.top() : false; return (this.open ? this.sub : this.focus) === -1; },
         /** touch: the list moved by dy (px, + = further down the list) while the finger is on it */
