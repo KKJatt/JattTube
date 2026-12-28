@@ -60,8 +60,8 @@ function safeSheet(o) {
             const last = o.last || {};
             // left: what happened
             const x = 40, y = TOP + 8, w = 980, h = BOTTOM - y - 4;
-            r.roundRect(x, y, w, h, 18, withAlpha('#ffffff', 0.05));
-            r.roundRect(x, y, 8, h, 4, RED);
+            r.roundRect(x, y, w, h, t.flat ? 6 : 18, withAlpha('#ffffff', 0.05));
+            r.roundRect(x, y, t.flat ? 4 : 8, h, t.flat ? 0 : 4, RED);
             r.text('SAFE MODE', x + 40, y + 58, 44, RED, { font: 'bold', spacing: 3 });
             wrap(r, (o.title || 'The app') + ' failed to start ' + (o.fails || 2) + ' times in a row, so it started with the basics only.', 26, w - 80, 2)
                 .forEach((l, i) => r.text(l, x + 40, y + 102 + i * 34, 26, t.text));

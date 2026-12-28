@@ -73,7 +73,8 @@ function halo(cv, x, y, w, h, r, c, a, spread) {
 /** A rounded box lit from below: colour c rising from alpha a0 at the top to a1 at the bottom. */
 function litUp(cv, x, y, w, h, r, c, a0, a1) { cv.card(x, y, w, h, r, [[0, withAlpha(c, a0)], [1, withAlpha(c, a1)]]); }
 /** The selected tab: lit from below, its line under the name glowing. */
-function tabLit(cv, S, x, y, w, h, lw, lh, ly) {
+function tabLit(cv, t, S, x, y, w, h, lw, lh, ly) {
+    if (t.flat) { cv.fillRect(x + 14, y + h - 3, w - 28, 3, S); return; }       // only a thin line, on the header's own
     litUp(cv, x + 1, y + 6, w - 2, h - 8, 6, S, 0, 0.3);
     halo(cv, x + w / 2 - lw / 2, ly, lw, lh, lh / 2, S, 0.5, 8);
     cv.roundRect(x + w / 2 - lw / 2, ly, lw, lh, lh / 2, S);
@@ -181,6 +182,12 @@ const MARGIN = 22;
  */
 function toMargin(room, m) { return room + m - MARGIN; }
 function drawPanel(cv, t, x, y, w, h, title) {
+    if (t.flat) {
+        cv.card(x, y, w, h, 6, [[0, t.panelTop], [1, t.panelBottom]]);
+        cv.strokeRoundRect(x + 0.5, y + 0.5, w - 1, h - 1, 6, 1, t.panelEdge);
+        if (title) cv.text(String(title), x + 18, y + 42, 26, t.text, { font: 'bold' });
+        return;
+    }
     // flat light grey overlay; top: a short bold bar in the theme's stripe colours (M tricolour:
     // light blue, dark blue, red; the last part with an angled end), then a thin white line;
     // large white title in normal case
@@ -735,9 +742,9 @@ function frame(cv, t, tabs, sel, badges) {
     labels.forEach((label, i) => {
         const tw = widths[i], on = i === sel;
         cv.tabRects.push({ i, x, y: 0, w: tw, h: BAR_H });
-        if (on) tabLit(cv, S, x, 0, tw, BAR_H, 32, 3, BAR_H - 7);
+        if (on) tabLit(cv, t, S, x, 0, tw, BAR_H, 32, 3, BAR_H - 7);
         cv.text(label, x + tw / 2, 25, 22, on ? t.text : t.dim, opt);
-        if (i < tabs.length - 1) cv.fillRect(x + tw, 9, 1, BAR_H - 18, withAlpha('#ffffff', 0.12));
+        if (i < tabs.length - 1 && !t.flat) cv.fillRect(x + tw, 9, 1, BAR_H - 18, withAlpha('#ffffff', 0.12));
         x += tw;
     });
     badgeRow(cv, t, W - 16, 6, 24, 18, badges);
@@ -786,9 +793,9 @@ function header(cv, t, x, y, w, h, title, tabs, sel, badges, flat, compact) {
         const on = i === sel, bw = tw[i];
         if (tx + bw > right) return;
         cv.tabRects.push({ i, x: tx, y, w: bw, h });
-        if (on) tabLit(cv, S, tx, y, bw, h, 36, 4, y + h - 10);
+        if (on) tabLit(cv, t, S, tx, y, bw, h, 36, 4, y + h - 10);
         cv.text(n, tx + bw / 2, y + h / 2 + 8, 23, on ? t.text : t.dim, opt);
-        if (i < names.length - 1) cv.fillRect(tx + bw, y + h * 0.28, 1, h * 0.44, withAlpha('#ffffff', 0.14));
+        if (i < names.length - 1 && !t.flat) cv.fillRect(tx + bw, y + h * 0.28, 1, h * 0.44, withAlpha('#ffffff', 0.14));
         tx += bw;
     });
 }
@@ -822,9 +829,9 @@ function headerCompact(cv, t, x, y, w, h, title, tabs, sel, badges) {
         const on = i === sel, bw = tw[i];
         if (tx + bw > x + room) return;
         cv.tabRects.push({ i, x: tx, y, w: bw, h });
-        if (on) tabLit(cv, S, tx, y, bw, h, 32, 3, y + h - 9);
+        if (on) tabLit(cv, t, S, tx, y, bw, h, 32, 3, y + h - 9);
         cv.text(n, tx + bw / 2, y + h / 2 + 7, 21, on ? t.text : t.dim, opt);
-        if (i < names.length - 1) cv.fillRect(tx + bw, y + h * 0.3, 1, h * 0.4, withAlpha('#ffffff', 0.14));
+        if (i < names.length - 1 && !t.flat) cv.fillRect(tx + bw, y + h * 0.3, 1, h * 0.4, withAlpha('#ffffff', 0.14));
         tx += bw;
     });
     if (badgesW) badgeRow(cv, t, tx + 12 + badgesW, y + (h - bh) / 2, bh, bsize, badges);
@@ -906,7 +913,8 @@ function button(cv, t, x, y, w, h, label, run, opts) {
     const text = labelText(label), opt = Object.assign({ align: 'center' }, LABEL), size = h * 0.42;
     if (!w) w = Math.max(h * 2.4, cv.textWidth(text, size, opt) + h * 0.9);
     // primary: lit from below in its colour, with a glow and an edge
-    if (o.primary) {
+    if (t.flat) cv.roundRect(x, y, w, h, r, o.primary ? withAlpha(c, o.busy ? 0.4 : 1) : withAlpha('#ffffff', o.busy ? 0.05 : 0.1));
+    else if (o.primary) {
         if (!o.busy) halo(cv, x, y, w, h, r, c, 0.35, 12);
         cv.roundRect(x, y, w, h, r, t.bg);
         litUp(cv, x, y, w, h, r, c, o.busy ? 0.08 : 0.2, o.busy ? 0.25 : 0.6);

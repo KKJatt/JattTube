@@ -1037,7 +1037,7 @@ class Display {
         let x = HMI.btn.x;
         this._btns = (this.screen.buttons || []).filter((b) => !own || (PAGER.indexOf(b[0]) < 0 && b[0] !== 'BTN_SETTINGS' && !this.ownHidden.has(b[0]))).map((b) => {
             const label = this.labels[b[0]] != null ? this.labels[b[0]] : String(b[1] || b[0]);
-            const w = Math.round(m.textWidth(label, HMI.btn.size, { font: 'label' }) * HMI.btn.k) + HMI.btn.pad;
+            const w = Math.round(m.textWidth(label, HMI.btn.size, { font: 'hmi' }) * HMI.btn.k) + HMI.btn.pad;
             const r = { id: b[0], label, x, w };
             x += w;
             return r;

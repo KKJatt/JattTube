@@ -1,13 +1,26 @@
 'use strict';
 /**
  * themes.js - colour schemes for kit-drawn screens. Picked per app in its
- * settings ("theme"); unknown ids fall back to M Tricolour, the default.
+ * settings ("theme"); unknown ids fall back to Fiona, the default.
  * oil = colour of oil temperature (red in M Tricolour, so it stands apart from the blue coolant).
  * bar = fill of the OEM-style bars, hang = their peak hold (default: the fill colour), sel = selected tab (selText = its name, default sel), marker = the '|' at the end of a bar / on a chart.
  * ramp = colours a bar runs through from low to high; hotRamp = a dial's arc, running
  * from the theme colour to red at the dial's limit (redline, max boost, ...).
+ * flat: M Power's look: plain boxes with small corners, thin lines (line) between things, and sel only on the selected
+ * tab, bars and highlights. face: its own letters (fonts.js); without one the kit's.
  */
+const fonts = require('./fonts');
+
 const THEMES = {
+    // M Power's default: neutral charcoal, Fiona Red, and a little purple (its kit/runtime/themes.js, "fiona")
+    fiona: {
+        name: 'Fiona', flat: true, face: 'barlow',
+        bg: '#0a0a0b', panelTop: '#17181b', panelBottom: '#0d0d0f', panelEdge: '#2a2b30', line: '#ffffff24',
+        tab: '#e6e6e6', track: '#303238', tick: '#c9ccd3', text: '#f7f7f9', dim: '#b0b4bd',
+        accent: '#dc2632', accent2: '#8b3dff', ok: '#2fc971', warn: '#ffb31a', crit: '#ff3340', cold: '#7f9cff',
+        glow: '#dc263255', stripes: ['#dc2632'], oil: '#dc2632', bar: '#dc2632', sel: '#dc2632', selText: '#ffffff', marker: '#ffffff', needle: '#ff3340',
+        ramp: ['#303238', '#dc2632', '#dc2632'], hotRamp: ['#dc2632', '#dc2632', '#ff3340'],
+    },
     m_red: {
         name: 'M Red',
         bg: '#050506', panelTop: '#17181c', panelBottom: '#0d0d10', panelEdge: '#2a2b31',
@@ -43,7 +56,12 @@ const THEMES = {
     },
 };
 
-function theme(id) { return THEMES[id] || THEMES.m_tricolour; }
+/** The theme in use; the letters drawn from now on are its own. */
+function theme(id) {
+    const t = THEMES[id] || THEMES.fiona;
+    fonts.setFace(t.face);
+    return t;
+}
 const ids = () => Object.keys(THEMES);
 
 module.exports = { THEMES, theme, ids };

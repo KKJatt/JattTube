@@ -133,11 +133,11 @@ Tested on a computer:
 | `native/tubed` | the player, `kk-tubed` (Go; finds videos with one short request, else with yt-dlp; decodes with FFmpeg) |
 | `native/tool` | the player as the Store installs it; `native/build.sh` makes its programs |
 | `kit` | the app kit of [idrive7-apps](https://github.com/cauliflowermossgrape/idrive7-apps) (MIT), with video and full screen added |
-| `tests` | `gate_test.js`, `app_test.js`, `store_test.js`, `screen.js` (screenshots) |
+| `tests` | `gate_test.js`, `app_test.js`, `theme_test.js`, `store_test.js`, `screen.js` (screenshots) |
 
 ```bash
 mkdir -p oap-sdk && echo 'module.exports={}' > oap-sdk/index.js && echo '{"name":"oap-sdk","version":"24.10.0"}' > oap-sdk/package.json
-python3 kit/tools/build.py kk_tube && node tests/gate_test.js && node tests/app_test.js
+python3 kit/tools/build.py kk_tube && node tests/gate_test.js && node tests/app_test.js && node tests/theme_test.js
 python3 tests/resolver_test.py
 cd native/tubed && KK_FFMPEG=$PWD/../tool/kk-ffmpeg go test .    # without KK_FFMPEG the playing tests are skipped
 ```

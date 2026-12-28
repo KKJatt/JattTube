@@ -24,12 +24,29 @@ function family(name) {
     return fam;
 }
 
+// a theme's own letters (themes.js "face"): <face>_label and <face>_bold stand in for label and bold. 'hmi' is always
+// the kit's own label: the car's bar buttons are measured with it, and it says which characters there are.
+let face = '';
+function setFace(name) { face = name || ''; }
+function faced(name, text) {
+    if (name === 'hmi') return 'label';
+    const own = face && family(face + '_' + name);
+    if (!own) return name;
+    // a character only the kit's own letters have: the whole text in those
+    if (text && /[^\x00-\x7e]/.test(text)) {
+        const base = family(name);
+        for (const ch of text) { const cp = ch.codePointAt(0); if (!own[0].glyphs[cp] && base && base[0].glyphs[cp]) return name; }
+    }
+    return face + '_' + name;
+}
+
 /** Smallest baked size >= requested (downscaling looks better), else largest. */
 function get(name, size, text) {
     // Shared supplemental atlases avoid duplicating glyphs in every numeric size.
     if (text && /[\u1100-\u11ff\u3130-\u318f\ua960-\ua97f\uac00-\ud7ff]/.test(text)) name = 'korean';
     else if (text && /[\u3000-\u9fff\uff00-\uffef]/.test(text)) name = 'cjk';
     else if (text && /[\u0400-\u04ff]/.test(text)) name = 'cyrillic';
+    else name = faced(name, text);
     const fam = family(name) || family('label');
     if (!fam) return null;
     let best = null;
@@ -91,4 +108,4 @@ function measure(f, s) {
     return w;
 }
 
-module.exports = { get, has, measure, piece, PIECE_H };
+module.exports = { get, setFace, has, measure, piece, PIECE_H };

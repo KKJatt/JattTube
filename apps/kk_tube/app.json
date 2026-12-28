@@ -2,12 +2,12 @@
   "id": "kk_tube",
   "title": "JattTube",
   "description": "YouTube on the big screen for passengers, parked or in motion. JattTube was made by KKJatt",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "vendor": "KKJatt",
   "loggingId": "KKTB",
   "iconGlyph": "jatttube",
   "mguHmi": ["ID7", "ID8"],
-  "requires": { "kk-tubed": "0.3.2" },
+  "requires": { "kk-tubed": "0.3.3" },
   "screens": [
     { "name": "MAIN", "kind": "canvas", "title": "JattTube", "buttons": [["BTN_SETTINGS", "Settings"]] }
   ],
@@ -42,7 +42,7 @@
         "It takes over from CarPlay, Bluetooth and the radio when a video starts.",
         "Off: the video plays without sound, and the car keeps its own.",
         "In the first 3 minutes after the screen starts, the sound comes a little later."] },
-    { "key": "theme", "label": "Colour theme", "type": "choice", "default": "m_tricolour",
-      "options": [["m_red", "M Red"], ["m_tricolour", "M Tricolour"], ["ice", "Ice White"], ["amber", "Night Amber"]] }
+    { "key": "theme", "label": "Colour theme", "type": "choice", "default": "fiona", "reset": 1,
+      "options": [["fiona", "Fiona"], ["m_red", "M Red"], ["m_tricolour", "M Tricolour"], ["ice", "Ice White"], ["amber", "Night Amber"]] }
   ]
 }
