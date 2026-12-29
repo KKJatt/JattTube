@@ -40,7 +40,7 @@ func (t *Thumbs) Show(ids []string, cols int, next ...string) {
 	if t.cancel != nil {
 		t.cancel()
 	}
-	if len(ids) == 0 || !t.gate.Parked() {
+	if len(ids) == 0 || !t.gate.Alive() {
 		t.out.Blank()
 		return
 	}
@@ -133,7 +133,7 @@ func (t *Thumbs) draw(ctx context.Context, ids []string, cols int) {
 	}
 	var mu sync.Mutex
 	put := func() {
-		if ctx.Err() == nil && t.gate.Parked() {
+		if ctx.Err() == nil && t.gate.Alive() {
 			t.out.Put(sheet, sheetW, sheetH)
 		}
 	}

@@ -125,7 +125,6 @@ type conn struct {
 
 type request struct {
 	Op     string   `json:"op"`
-	Parked bool     `json:"parked"`
 	View   bool     `json:"view"`
 	T      float64  `json:"t"`
 	I      int      `json:"i"`
@@ -248,7 +247,7 @@ func (s *Server) Serve(ln net.Listener) {
 	go func() {
 		for {
 			ch := s.gate.Changed()
-			if !s.gate.Parked() {
+			if !s.gate.Alive() {
 				s.thumbs.Show(nil, 0)
 			}
 			select {
@@ -408,7 +407,7 @@ func (s *Server) do(c *conn, r request) {
 	defer cancel()
 	switch r.Op {
 	case "hb":
-		s.gate.Beat(r.Parked, r.View)
+		s.gate.Beat(r.View)
 	case "toggle":
 		s.p.Toggle()
 	case "play":

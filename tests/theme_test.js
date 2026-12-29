@@ -46,7 +46,7 @@ const themes = require(path.join(kit, 'themes')), fonts = require(path.join(kit,
 
 const hu = headUnit(dist, { dataDir: tmp, fresh: true, log: quiet, image: () => Promise.resolve() });
 const item = { id: 'abcdefghijk', title: 'A long drive', channel: 'C', duration: 300 }, vids = Array.from({ length: 28 }, (_, i) => Object.assign({}, item, { id: 'vid' + (10000000 + i) }));
-const state = (p, more) => say(Object.assign({ ev: 'state', p: Object.assign({ state: 'paused', item, index: 1, count: 4, pos: 10, duration: 300, volume: 80, picture: true, parked: true, w: 1280, h: 720 }, p), link: 'up', phones: [], online: true }, more));
+const state = (p, more) => say(Object.assign({ ev: 'state', p: Object.assign({ state: 'paused', item, index: 1, count: 4, pos: 10, duration: 300, volume: 80, picture: true, w: 1280, h: 720 }, p), link: 'up', phones: [], online: true }, more));
 const draw = async () => { await wait(20); for (let i = 0; i < 4; i++) { await hu.loopFn(); await wait(40); } };
 const places = () => (hu.display.sheet ? hu.display.sheetTargets.map((q) => [q.x, q.y, q.w, q.h]) : hu.display.pageTargets.map((q) => [q.key, q.x, q.y, q.w, q.h])).map((q) => q.map((v) => (typeof v === 'number' ? Math.round(v) : v)).join(':'));
 const tap = async (key) => { const q = hu.display.pageTargets.find((x) => x.key === key); assert(q, 'no ' + key); hu.display._touch(1, q.x + q.w / 2, q.y + q.h * 0.8); hu.display._touch(3, q.x + q.w / 2, q.y + q.h * 0.8); await draw(); };

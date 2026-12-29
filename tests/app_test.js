@@ -1,7 +1,7 @@
 'use strict';
 /**
  * app_test.js - the built app on a stubbed head unit with a stand-in kk-tubed: verifies controls, search, queue,
- * and that video playback and search continue working both parked and in motion.
+ * and that video plays at once, with nothing asked of the car.
  *   node tests/app_test.js (after kit/tools/build.py kk_tube)
  */
 const assert = require('assert'), net = require('net'), fs = require('fs'), os = require('os'), path = require('path');
@@ -39,7 +39,7 @@ const draw = async () => {
 const keys = () => (hu.display.pageTargets || []).map((t) => t.key);
 const tap = async (key) => { const t = hu.display.pageTargets.find((q) => q.key === key); assert(t, 'no target ' + key + ' in ' + keys()); hu.display._touch(1, t.x + t.w / 2, t.y + t.h * 0.8); hu.display._touch(3, t.x + t.w / 2, t.y + t.h * 0.8); await wait(20); await draw(); };
 const item = { id: 'abcdefghijk', title: 'Caf\u00e9 \ud83d\ude00 \u201cone\u201d', channel: 'C', duration: 300 };
-const state = (more) => say({ ev: 'state', p: Object.assign({ state: 'playing', item, index: 0, count: 2, pos: 10, duration: 300, volume: 80, picture: true, parked: true, w: 1280, h: 720 }, more), link: 'up', phones: [], online: true, sound: 'x' });
+const state = (more) => say({ ev: 'state', p: Object.assign({ state: 'playing', item, index: 0, count: 2, pos: 10, duration: 300, volume: 80, picture: true, w: 1280, h: 720 }, more), link: 'up', phones: [], online: true, sound: 'x' });
 let n = 0; const ok = (c, m) => { n++; assert(c, m); };
 hu.start();
 (async () => {
@@ -48,8 +48,8 @@ hu.start();
     state(); for (let i = 0; i < 30 && !(hb() && hb().view); i++) await wait(50); // told once a second, the first perhaps before the page is up
     await wait(100); // the state, on its way
     ok(last('set') && last('set').auto === 'on', 'autoplay is on from the start');
-    ok(hb() && hb().parked === true && hb().view === true, 'heartbeat immediately reports active video in motion');
-    let v = await draw(); ok(v.length === 1 && v[0].id === 1, 'video shown without needing Park signal');
+    ok(hb() && hb().view === true, 'heartbeat reports the video on screen');
+    let v = await draw(); ok(v.length === 1 && v[0].id === 1, 'video shown at once');
     ok(hu.ctx.settings.get('hidebars') === true && hu.ctx.settings.get('size') === 'fill', 'both on from the start'); hu.ctx.settings.set('hidebars', false); hu.ctx.settings.set('size', 'fit'); v = await draw();
     ok(Math.abs(v[0].w / v[0].h - 16 / 9) < 0.01, 'its own shape'); const fit = v[0].w;
     const sz = hu.ctx.settings;
@@ -71,7 +71,7 @@ hu.start();
     state({ state: 'paused' }); await wait(20); await draw(); { const b = hu.display.pageTargets.find((t) => t.key === 'vol+'), y = b.y - 46, x = b.x + 40;
         hu.display._touch(1, x - 300, y); hu.display._touch(2, x - 100, y); hu.display._touch(3, x - 100, y); await wait(20);
         ok(last('seek') && last('seek').t > 200 && last('seek').t < 300, 'seek ' + JSON.stringify(last('seek'))); state(); await wait(20); await draw(); }
-    // search: typed, sent, previews available in motion too
+    // search: typed, sent, previews
     hu.display.onTab(2); await draw(); for (const k of ['key c', 'key a', 'key r', 'key Search']) await tap(k);
     ok(last('search').q === 'car', 'search'); say({ ev: 'results', n: last('search').n, q: 'car', items: Array.from({ length: 28 }, (_, i) => Object.assign({}, item, { id: 'vid' + (10000000 + i) })) });
     await wait(30); v = await draw(); await wait(20); ok(v.length === 1 && v[0].id === 2, 'previews'); ok(last('thumbs').ids.length === last('thumbs').cols * 2, 'one page of previews');

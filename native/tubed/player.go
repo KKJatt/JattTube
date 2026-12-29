@@ -142,7 +142,6 @@ type Snapshot struct {
 	Muted    bool    `json:"muted"`
 	Want     bool    `json:"want"`    // it plays, or will once it is loaded
 	Picture  bool    `json:"picture"` // pictures are being shown now
-	Parked   bool    `json:"parked"`
 	Slow     bool    `json:"slow,omitempty"`
 	Car      bool    `json:"car,omitempty"` // the car's player has the sound: its volume knob counts
 	More     bool    `json:"more"`          // there is a next one: in the queue, or autoplay's
@@ -159,7 +158,7 @@ func (p *Player) Snapshot() Snapshot {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	s := Snapshot{State: p.state, Error: p.err, Index: p.idx, Count: len(p.queue), Volume: p.volume, Muted: p.muted, Want: p.want,
-		Picture: p.showing, Parked: p.gate.Parked(), Slow: p.slow, Car: p.byCar, More: p.moreLocked(), listID: p.listID, ctt: p.ctt}
+		Picture: p.showing, Slow: p.slow, Car: p.byCar, More: p.moreLocked(), listID: p.listID, ctt: p.ctt}
 	if p.idx >= 0 && p.idx < len(p.queue) {
 		it := p.queue[p.idx]
 		s.Item, s.Duration, s.Pos = &it, it.Duration, p.clock.Pos()

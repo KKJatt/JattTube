@@ -13,7 +13,6 @@ const rec = require('./kit/record');
 const qr = require('./kit/qr');
 const { withAlpha } = require('./kit/canvas');
 const { cardSheet, listSheet } = require('./kit/sheet');
-const gate = require('./gate');
 const { Client } = require('./client');
 const { clean: cleanText, time, wrap: wrapText } = require('./text');
 
@@ -49,10 +48,8 @@ mgu.run({
         c.on('change', redraw);
         const touched = () => { const d = Date.now() - hudT; return d >= 0 && d < HUD_MS; };
 
-        const parkedNow = gate.watch(ctx, () => { beat(); });
-        const parked = () => parkedNow.parked();
         const viewing = () => tab === PLAYER && !display.sheet && display.active('MAIN');
-        const beat = () => c.send('hb', { parked: parked(), view: viewing() });
+        const beat = () => c.send('hb', { view: viewing() });
         setInterval(beat, 1000);
 
         // Automatic: no more lines than the screen has; 0 until the renderer has told its size
@@ -713,7 +710,7 @@ mgu.run({
         display.onTouch = (phase, x, y) => {
             redraw();
             const [cards, at] = tab === SEARCH && !keyboard && !busy ? [results, resPage] : tab === HOME ? [home, homePage] : [[], 0];
-            if (phase === 1 && cards.length && parked()) {
+            if (phase === 1 && cards.length) {
                 const k = TH.k, i = Math.floor((x - gridX) / (TH.px * k)), j = Math.floor((y - TH.y) / (TH.py * k)), n = j * cols + i;
                 const it = i >= 0 && i < cols && j >= 0 && j < TH.rows ? cards[at * cols * TH.rows + n] : null;
                 if (it) {
@@ -730,7 +727,7 @@ mgu.run({
         ctx.loop('MAIN', 20, async () => {
             if (scrub !== null && !(c.p && c.p.item && c.p.item.id === scrubId)) scrub = null;
             if (c.up && height() !== pushed) push();
-            const p = c.p, playing = !!(p && p.item), full = tab === PLAYER && playing && parked() && display.own() && !display.sheet;
+            const p = c.p, playing = !!(p && p.item), full = tab === PLAYER && playing && display.own() && !display.sheet;
             display.fullscreen(full, full && hiding());
             // a video with nothing over it: the renderer shows each new picture by itself, there is little to say
             const calm = full && display.active('MAIN') && c.p.state === 'playing' && c.p.picture && scrub === null && skipTo === null && !touched() && !quietT && !clean(c.info.quiet) && !(knob && Date.now() - knob.t < 2600);

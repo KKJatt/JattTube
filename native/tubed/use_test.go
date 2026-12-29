@@ -39,7 +39,7 @@ func TestSoundPlaysOnWhenThePageComesBack(t *testing.T) {
 	on.Store(true)
 	go func() {
 		for t.Context().Err() == nil {
-			r.gate.Beat(true, on.Load())
+			r.gate.Beat(on.Load())
 			time.Sleep(100 * time.Millisecond)
 		}
 	}()
@@ -200,7 +200,7 @@ func TestPreviewsComeInTheEnd(t *testing.T) {
 	defer web.Close()
 	r.thumbs.host = web.URL + "/"
 	r.thumbs.cache = map[string]*image.YCbCr{}
-	r.gate.Beat(true, true)
+	r.gate.Beat(true)
 	r.thumbs.Show([]string{"aaaaaaaaaaa"}, 5, "bbbbbbbbbbb")
 	until(t, "both", 6*time.Second, func() bool {
 		r.thumbs.mu.Lock()

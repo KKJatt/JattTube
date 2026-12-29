@@ -25,27 +25,27 @@ func TestGateFailsClosed(t *testing.T) {
 	now := time.Unix(1000, 0)
 	g := NewGate()
 	g.now = func() time.Time { return now }
-	if g.Open() || g.Parked() {
+	if g.Open() || g.Alive() {
 		t.Fatal("open before the app said anything")
 	}
-	g.Beat(true, true)
+	g.Beat(true)
 	if !g.Open() {
 		t.Fatal("closed while viewing")
 	}
 	now = now.Add(gateTTL)
-	if g.Open() || g.Parked() {
+	if g.Open() || g.Alive() {
 		t.Fatal("still open after the app went quiet")
 	}
-	g.Beat(false, true)
-	if !g.Open() || !g.Parked() {
-		t.Fatal("should stay open in motion while viewing")
+	g.Beat(true)
+	if !g.Open() || !g.Alive() {
+		t.Fatal("closed though the app is back")
 	}
-	g.Beat(true, false)
-	if g.Open() || !g.Parked() {
+	g.Beat(false)
+	if g.Open() || !g.Alive() {
 		t.Fatal("pictures decoded with nobody on the page")
 	}
 	g.Close()
-	if g.Open() || g.Parked() {
+	if g.Open() || g.Alive() {
 		t.Fatal("still open after socket closed")
 	}
 }
@@ -278,16 +278,16 @@ func (r *rig) pcmSize() int64 {
 	return st.Size()
 }
 
-func TestParkDriveParkAgain(t *testing.T) {
+func TestPicturesOnlyWhileWatched(t *testing.T) {
 	r := newRig(t, "http://127.0.0.1:1")
-	beat := func(on, view bool) func() {
+	beat := func(view bool) func() {
 		stop := make(chan struct{})
-		r.gate.Beat(on, view)
+		r.gate.Beat(view)
 		go func() {
 			for {
 				select {
 				case <-time.After(time.Second):
-					r.gate.Beat(on, view)
+					r.gate.Beat(view)
 				case <-stop:
 					return
 				}
@@ -295,7 +295,7 @@ func TestParkDriveParkAgain(t *testing.T) {
 		}()
 		return func() { close(stop) }
 	}
-	stop := beat(true, true)
+	stop := beat(true)
 	r.p.Open(Item{ID: "aaaaaaaaaaa"})
 	until(t, "playing", 10*time.Second, func() bool { s := r.p.Snapshot(); return s.State == Playing && s.Picture })
 	a, at := r.seq(), time.Now()
@@ -310,7 +310,7 @@ func TestParkDriveParkAgain(t *testing.T) {
 
 	// user leaves the player tab (view=false): pictures pause decoding while sound plays on
 	stop()
-	r.gate.Beat(false, false)
+	r.gate.Beat(false)
 	time.Sleep(200 * time.Millisecond)
 	q, pcm, pos := r.seq(), r.pcmSize(), r.p.Snapshot().Pos
 	time.Sleep(1500 * time.Millisecond)
@@ -324,8 +324,8 @@ func TestParkDriveParkAgain(t *testing.T) {
 		t.Errorf("position moved %.2f s in 1.5 s", d)
 	}
 
-	// parked again: the picture is back where the sound is
-	stop = beat(true, true)
+	// back on the player tab: the picture is back where the sound is
+	stop = beat(true)
 	until(t, "the picture back", 4*time.Second, func() bool { return r.seq() > q+20 })
 
 	// the app dies without a word: pictures end by themselves
@@ -340,7 +340,7 @@ func TestParkDriveParkAgain(t *testing.T) {
 	}
 
 	// pause and seek
-	stop = beat(true, true)
+	stop = beat(true)
 	defer stop()
 	until(t, "the picture back", 4*time.Second, func() bool { return r.seq() > q+20 })
 	r.p.Play(false)
@@ -365,7 +365,7 @@ func TestBrokenVideoIsSkipped(t *testing.T) {
 	until(t, "the reason", 5*time.Second, func() bool { return r.p.Snapshot().Error == "Video unavailable" })
 	until(t, "the next one", 12*time.Second, func() bool { s := r.p.Snapshot(); return s.Index == 1 && s.State == Playing })
 	if r.picture() || r.p.Snapshot().Picture {
-		t.Error("pictures though nobody said parked")
+		t.Error("pictures though nobody looks")
 	}
 }
 
@@ -461,7 +461,7 @@ func TestPhone(t *testing.T) {
 	events <- `[[5,["setVolume",{"volume":"40"}]],[6,["seekTo",{"newTime":"10"}]],[7,["play"]]]`
 	until(t, "seek and volume", 5*time.Second, func() bool { s := r.p.Snapshot(); return s.State == Playing && s.Pos >= 10 && s.Volume == 40 })
 	if r.picture() {
-		t.Error("the phone made pictures show without the app saying parked")
+		t.Error("the phone made pictures show without the app showing them")
 	}
 	r.l.Forget()
 	until(t, "a new screen after unlinking", 6*time.Second, func() bool { l, p, _ := r.l.Status(); return l && len(p) == 0 && r.l.st.Device != "" })
@@ -643,7 +643,7 @@ func watched(t *testing.T, r *rig) {
 	t.Cleanup(func() { close(stop) })
 	go func() {
 		for {
-			r.gate.Beat(true, true)
+			r.gate.Beat(true)
 			select {
 			case <-stop:
 				return
@@ -724,9 +724,9 @@ func TestPictureRefused(t *testing.T) {
 		}
 		return 0
 	})
-	r.gate.Beat(true, true)
+	r.gate.Beat(true)
 	r.p.SetQueue([]Item{{ID: "aaaaaaaaaaa"}}, 0, 0, "", "")
-	until(t, "the sound", 25*time.Second, func() bool { r.gate.Beat(true, true); s := r.p.Snapshot(); return s.State == Playing && s.Pos > 5 })
+	until(t, "the sound", 25*time.Second, func() bool { r.gate.Beat(true); s := r.p.Snapshot(); return s.State == Playing && s.Pos > 5 })
 	if n.Load() > 6 {
 		t.Errorf("%d requests", n.Load())
 	}
