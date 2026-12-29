@@ -151,7 +151,10 @@ Licences of the programs in `native/tool`: `native/tool/licenses/NOTICE.txt`.
 
 ## License
 
-JattTube<br>
-Copyright (C) 2026 KKJATT<br>
-Licensed under GPL-3.0-or-later. See [LICENSE](LICENSE).<br>
-Third-party parts keep their own licenses. See [kit/LICENSE](kit/LICENSE) and [native/tool/licenses/NOTICE.txt](native/tool/licenses/NOTICE.txt).
+Copyright (c) 2026 jsktut and KKJatt. JattTube's code is under the [PolyForm Strict License 1.0.0](LICENSE).
+
+These parts keep their own licenses:
+
+1. `kit`: MIT, see [kit/LICENSE](kit/LICENSE). Its `kit/emu/wasm` and `kit/emu/web/gfx` are GPL-3.0-or-later, see [kit/emu/LICENSE](kit/emu/LICENSE).
+2. `native/gpu` and the `kk-gpu` program made from it: GPL-3.0-or-later, see [native/gpu/LICENSE](native/gpu/LICENSE), as it has parts of FFmpeg (LGPL) in it.
+3. The other programs in `native/tool`: see [NOTICE.txt](native/tool/licenses/NOTICE.txt).
