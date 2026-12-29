@@ -63,6 +63,7 @@ type Player struct {
 	frames  *Frames
 	sink    *Sink
 	car     *Car
+	chip    *Chip
 	title   func(ctx context.Context, id string) (Item, error) // names of videos the phone queued
 	reach   func() bool                                        // YouTube can be reached now; nil: not known
 
@@ -112,7 +113,7 @@ type Player struct {
 }
 
 func NewPlayer(cfg *Config, res *Resolver, st *Streams, g *Gate, fr *Frames, sink *Sink) *Player {
-	p := &Player{cfg: cfg, res: res, streams: st, gate: g, frames: fr, sink: sink, car: NewCar(nil, nil, ""), readyIn: 6 * time.Second, state: Idle, height: 1080, volume: 100, clock: &Clock{}, idx: -1, lead: 0.5, auto: true, related: res.Related}
+	p := &Player{cfg: cfg, res: res, streams: st, gate: g, frames: fr, sink: sink, car: NewCar(nil, nil, ""), chip: NewChip(cfg.Dir, filepath.Join(cfg.State, "cache")), readyIn: 6 * time.Second, state: Idle, height: 1080, volume: 100, clock: &Clock{}, idx: -1, lead: 0.5, auto: true, related: res.Related}
 	st.refresh = func(ctx context.Context, id string) (*Resolved, error) {
 		p.mu.Lock()
 		h := p.height

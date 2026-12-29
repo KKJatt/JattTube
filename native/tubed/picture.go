@@ -11,7 +11,7 @@ import (
 	"math"
 	"os"
 	"strings"
-	"syscall"
+	"sync/atomic"
 	"time"
 )
 
@@ -70,6 +70,8 @@ type film struct {
 	born      time.Time
 	timed     bool
 	over      bool
+	chip      atomic.Bool // the graphics chip decodes it
+	byChip    bool        // or did at its start
 }
 
 const filmAhead = 6
@@ -87,7 +89,7 @@ func (f *film) ready() bool {
 func (f *film) pts() float64 { return f.from + float64(f.n)/f.fps }
 func (f *film) pop()         { f.free <- f.head; f.head = nil; f.n++ }
 
-func (p *Player) roll(ctx context.Context, v *level, k int, from float64) *film {
+func (p *Player) roll(ctx context.Context, r *Resolved, v *level, k int, from float64) *film {
 	w, h := fit(v.st.W, v.st.H, 1080)
 	if frameBytes(w, h) > p.frames.max {
 		w, h = fit(v.st.W, v.st.H, 720)
@@ -101,39 +103,59 @@ func (p *Player) roll(ctx context.Context, v *level, k int, from float64) *film 
 	for i := 0; i <= filmAhead; i++ {
 		f.free <- nil
 	}
+	pass := func(out io.Reader) error { // one picture
+		var b []byte
+		select {
+		case b = <-f.free:
+		case <-fctx.Done():
+			return fctx.Err()
+		}
+		if b == nil {
+			b = make([]byte, frameBytes(w, h))
+		}
+		if _, err := io.ReadFull(out, b); err != nil {
+			f.free <- b
+			return err
+		}
+		select {
+		case f.ch <- b:
+			return nil
+		case <-fctx.Done():
+			return fctx.Err()
+		}
+	}
+	codec := codecOf(v.st.VCodec)
+	f.byChip = p.chip.Use(codec, r.ID)
+	f.chip.Store(f.byChip)
 	go func() {
 		defer close(f.ch)
 		defer cancel()
-		c, out, err := p.ffmpeg(fctx, "-threads", "3", "-fpsprobesize", "0", "-ss", secs(from), "-i", v.url, "-an", "-sn",
+		at := from
+		if f.chip.Load() {
+			log.Printf("picture: %dp %s from %.1f s on the graphics chip", v.st.H, codec, from)
+			p.chip.used("graphics chip")
+			n, more := p.chipPictures(fctx, r.ID, v.url, from, r.Duration, fps, w, h, pass)
+			if !more {
+				return
+			}
+			f.chip.Store(false)
+			if n > 0 { // a little before that picture: right on it, rounding would leave it out
+				at += float64(n)/fps - 0.003
+			}
+		}
+		log.Printf("picture: %dp %s from %.1f s on the main processor", v.st.H, v.st.VCodec, at)
+		p.chip.used("main processor")
+		c, out, err := p.ffmpeg(fctx, "-threads", "3", "-fpsprobesize", "0", "-ss", secs(at), "-i", v.url, "-an", "-sn",
 			"-vf", fmt.Sprintf("fps=%.3f,scale=%d:%d:flags=fast_bilinear,format=yuv420p", fps, w, h), "-f", "rawvideo", "pipe:1")
 		if err != nil {
 			log.Printf("decoder: %v", err)
 			return
 		}
-		if o, ok := out.(*os.File); ok { // a picture in two goes, not in twenty
-			if rc, err := o.SyscallConn(); err == nil {
-				rc.Control(func(fd uintptr) { syscall.Syscall(syscall.SYS_FCNTL, fd, 1031 /* F_SETPIPE_SZ */, 1<<20) })
-			}
+		if o, ok := out.(*os.File); ok {
+			bigPipe(o)
 		}
 		defer func() { cancel(); out.Close(); c.Wait() }()
-		for {
-			var b []byte
-			select {
-			case b = <-f.free:
-			case <-fctx.Done():
-				return
-			}
-			if b == nil {
-				b = make([]byte, frameBytes(w, h))
-			}
-			if _, err := io.ReadFull(out, b); err != nil {
-				return
-			}
-			select {
-			case f.ch <- b:
-			case <-fctx.Done():
-				return
-			}
+		for pass(out) == nil {
 		}
 	}()
 	return f
@@ -244,7 +266,7 @@ func (p *Player) video(ctx context.Context, gen int, r *Resolved, first chan str
 			p.streams.Rest(l[k].url)
 		}
 		k, opened = to, time.Now()
-		nx = p.roll(ctx, v, to, math.Max(0, at))
+		nx = p.roll(ctx, r, v, to, math.Max(0, at))
 	}
 	// how long there are pictures from now on: what is ready of the one that takes over counts from its turn on
 	stock := func() (float64, bool) {
@@ -268,6 +290,7 @@ func (p *Player) video(ctx context.Context, gen int, r *Resolved, first chan str
 	}
 	var dry, late, held, shown, last time.Time
 	begun, fresh, flow := false, false, 0
+	short, shortT := 0, time.Time{}      // how often the chip gave too little lately, and since when
 	rise, rose := riseLeast, time.Time{} // a better picture is tried after this long; when the last one was
 	stay := func() {                     // the better one does not come fast enough: the smaller one goes on, with all it has
 		nx.cancel()
@@ -395,7 +418,7 @@ func (p *Player) video(ctx context.Context, gen int, r *Resolved, first chan str
 			if cur == nil || !cur.ready() {
 				most = stopFor
 			}
-			if time.Since(dry) > most && held.IsZero() && flow > 30 {
+			if time.Since(dry) > most && held.IsZero() && (flow > 30 || flow > 0 && cur != nil && cur.byChip) { // a chip can stop at any picture
 				held, flow = time.Now(), 0
 				p.mu.Lock()
 				p.weak = cur == nil || !cur.ready()
@@ -404,11 +427,26 @@ func (p *Player) video(ctx context.Context, gen int, r *Resolved, first chan str
 				if nx != nil { // from where the sound stands now
 					open(k, 0)
 				}
-				if _, _, waits := p.streams.Ahead(l[k].url); !waits && nx == nil && cur != nil && cur.ready() && k < len(l)-1 && time.Since(opened) > 4*time.Second {
-					p.mu.Lock() // all is there but late: too much for the head unit
-					p.most, p.mostT = l[k+1].st.H, time.Now()
-					p.mu.Unlock()
-					open(k+1, 0)
+				if s, all := stock(); nx == nil && cur != nil && cur.chip.Load() && (all || s >= 1.5) { // it has all it needs
+					if time.Since(shortT) > 30*time.Second {
+						short, shortT = 0, time.Now()
+					}
+					if short++; short >= 2 {
+						short = 0
+						p.chip.slow()
+						open(k, 0)
+					}
+				}
+				if _, _, waits := p.streams.Ahead(l[k].url); !waits && nx == nil && cur != nil && cur.ready() && time.Since(opened) > 4*time.Second {
+					if cur.chip.Load() { // all is there but late: first the other way to decode it
+						p.chip.slow()
+						open(k, 0)
+					} else if k < len(l)-1 { // too much for the head unit
+						p.mu.Lock()
+						p.most, p.mostT = l[k+1].st.H, time.Now()
+						p.mu.Unlock()
+						open(k+1, 0)
+					}
 				}
 			}
 		} else {
@@ -517,6 +555,9 @@ func (p *Player) video(ctx context.Context, gen int, r *Resolved, first chan str
 					_, _, waits := p.streams.Ahead(l[k].url)
 					switch {
 					case waits || d < -2: // it was held up: on from where the sound is
+						open(k, 0)
+					case cur.chip.Load():
+						p.chip.slow()
 						open(k, 0)
 					case k < len(l)-1: // too much for the head unit
 						p.mu.Lock()

@@ -18,7 +18,7 @@ import (
 	"syscall"
 )
 
-const version = "0.3.6" // always the app's own number
+const version = "0.3.8" // always the app's own number
 
 func gid(name string) int {
 	g, err := user.LookupGroup(name)
@@ -94,12 +94,31 @@ func setup(cfg *Config) (net.Listener, error) {
 			groups = append(groups, g)
 		}
 	}
+	groups = append(groups, chipGroups("/dev/dri/renderD*")...)
 	if err = syscall.Setgroups(groups); err == nil {
 		if err = syscall.Setgid(cfg.UID); err == nil {
 			err = syscall.Setuid(cfg.UID)
 		}
 	}
 	return ln, err
+}
+
+// chipGroups: who may use the graphics chip (its file is root's and group video's).
+func chipGroups(glob string) (l []int) {
+	files, _ := filepath.Glob(glob)
+	for _, f := range files {
+		if st, err := os.Stat(f); err == nil && st.Mode()&os.ModeDevice != 0 {
+			if g := int(st.Sys().(*syscall.Stat_t).Gid); g > 0 {
+				l = append(l, g)
+			}
+		}
+	}
+	for _, n := range []string{"video", "render"} { // the file may come later than we do
+		if g := gid(n); g > 0 {
+			l = append(l, g)
+		}
+	}
+	return l
 }
 
 func main() {
@@ -163,6 +182,7 @@ func main() {
 	if rin != nil {
 		p.car = NewCar(rin, rout, cfg.Media)
 	}
+	go p.chip.Test()
 	l := NewLounge(cfg, n, p)
 	s := &Server{cfg: cfg, net: n, p: p, l: l, res: res, find: res.another(), yt: yt, gate: gate, sink: sink, conns: map[*conn]bool{}, saved: prefs{Volume: 100},
 		thumbs: &Thumbs{n: n, host: cfg.Thumbs, gate: gate, out: sheet, cache: map[string]*image.YCbCr{}}}

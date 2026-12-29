@@ -96,6 +96,7 @@ func (s *Server) netCheck(ctx context.Context, say func(string)) {
 		}
 		return t, nil
 	})
+	line(true, "Picture", "%s", s.p.chip.Report())
 	b.WriteString("Finished")
 	say(b.String())
 }

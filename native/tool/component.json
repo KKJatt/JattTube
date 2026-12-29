@@ -1,7 +1,7 @@
 {
   "id": "kk-tubed",
   "kind": "tool",
-  "version": "0.3.6",
+  "version": "0.3.8",
   "title": "JattTube player",
   "description": "Finds and plays videos for JattTube, and links it to the YouTube app of a phone",
   "mguHmi": ["ID7", "ID8"],
@@ -13,6 +13,7 @@
   "files": [
     { "path": "kk-tubed", "mode": "0755" },
     { "path": "kk-ffmpeg", "mode": "0755" },
+    { "path": "kk-gpu", "mode": "0755" },
     { "path": "kk-qjs", "mode": "0755" },
     { "path": "carsound.js", "mode": "0644" },
     { "path": "py/resolver.py", "mode": "0644" },
@@ -22,6 +23,7 @@
     { "path": "licenses/NOTICE.txt", "mode": "0644" },
     { "path": "licenses/LGPL-2.1.txt", "mode": "0644" },
     { "path": "licenses/quickjs-ng.txt", "mode": "0644" },
+    { "path": "licenses/mediasdk.txt", "mode": "0644" },
     { "path": "licenses/go.txt", "mode": "0644" }
   ],
   "units": [{ "name": "kk-tubed.service" }],
