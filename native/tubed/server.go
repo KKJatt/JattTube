@@ -139,7 +139,6 @@ type request struct {
 	Cols   int      `json:"cols"`
 	Height int      `json:"height"`
 	Sound  string   `json:"sound"`
-	Lip    *int     `json:"lip"`
 	Auto   string   `json:"auto"` // autoplay: on, off
 	Fresh  bool     `json:"fresh"`
 }
@@ -457,9 +456,6 @@ func (s *Server) do(c *conn, r request) {
 	case "set":
 		if r.Height != 0 {
 			s.p.SetHeight(r.Height)
-		}
-		if r.Lip != nil {
-			s.p.SetLip(*r.Lip)
 		}
 		if r.Auto != "" {
 			s.p.SetAuto(r.Auto == "on")

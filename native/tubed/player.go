@@ -104,7 +104,6 @@ type Player struct {
 	weak     bool    // because of the connection, not of the head unit
 	seen     int     // lines of the picture that is shown
 	seenURL  string  // and its stream
-	lip      float64 // the picture so much ahead of the sound's clock (the Picture timing setting)
 	lead     float64 // what a decoder's start takes
 	most     int     // no higher picture than this: the head unit did not keep up
 	mostT    time.Time
@@ -942,13 +941,6 @@ func (p *Player) pictureFirst(x *source) bool {
 		return !end && have > most
 	}
 	return true
-}
-
-// SetLip moves the picture against the sound: ms > 0 shows it earlier.
-func (p *Player) SetLip(ms int) {
-	p.mu.Lock()
-	p.lip = float64(min(max(ms, -1000), 1000)) / 1000
-	p.mu.Unlock()
 }
 
 // began: the video plays, or could.

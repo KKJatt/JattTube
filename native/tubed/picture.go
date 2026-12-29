@@ -238,7 +238,7 @@ func (p *Player) video(ctx context.Context, gen int, r *Resolved, first chan str
 	running := func() (bool, float64) {
 		p.mu.Lock()
 		defer p.mu.Unlock()
-		return p.state == Playing, p.clock.Pos() + p.lip
+		return p.state == Playing, p.clock.Pos()
 	}
 	open := func(to int, more float64) {
 		if nx != nil {
