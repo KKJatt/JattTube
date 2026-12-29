@@ -59,7 +59,7 @@ mgu.run({
         };
         let pushed = 0;
         const push = () => {
-            c.send('set', { height: pushed = height(), lip: -(Number(settings.get('lip')) || 0), sound: settings.get('soundon') === false ? 'off' : 'auto', auto: settings.get('autoplay') || 'on' });
+            c.send('set', { height: pushed = height(), sound: settings.get('soundon') === false ? 'off' : 'auto', auto: settings.get('autoplay') || 'on' });
         };
         c.on('up', () => {
             if (display.gpu && display.gpu.renewVideos) display.gpu.renewVideos();
@@ -76,7 +76,7 @@ mgu.run({
             home = []; homeError = ''; homeBusy = false; homeN++;
             go(first());
         });
-        settings.onChange((k) => { redraw(); if (k === 'theme') memo.clear(); if (k === 'quality' || k === 'soundon' || k === 'autoplay' || k === 'lip') push(); });
+        settings.onChange((k) => { redraw(); if (k === 'theme') memo.clear(); if (k === 'quality' || k === 'soundon' || k === 'autoplay') push(); });
 
         const go = (i) => {
             if (i === QUEUE && tab !== QUEUE) queueShow = true;
@@ -770,12 +770,12 @@ mgu.run({
         /* ---------------- rows of our own in Settings ---------------- */
         ctx.settingsRow({
             label: 'About JattTube',
-            value: 'Version ' + (ctx.spec.version || '0.3.9'),
+            value: 'Version ' + (ctx.spec.version || '0.3.10'),
             open: () => cardSheet({
                 title: 'About JattTube',
                 heading: 'JattTube was made by KKJatt',
                 subtitle: 'USA Hummer H2 Edition  ·  Full-screen passenger YouTube for BMW MGU',
-                rows: [['CREATOR', 'KKJatt'], ['APP', 'JattTube'], ['VERSION', ctx.spec.version || '0.3.9']],
+                rows: [['CREATOR', 'KKJatt'], ['APP', 'JattTube'], ['VERSION', ctx.spec.version || '0.3.10']],
                 note: 'JattTube was made by KKJatt. Works parked or in motion with phone remote support.',
                 actions: [],
             }),
