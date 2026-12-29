@@ -31,6 +31,7 @@ type Config struct {
 	Media    string `json:"media"`   // sound files the car's player reads: it is another user
 	Uplink   string `json:"uplink"`  // mgu-uplink's word on what is connected
 	CarWifi  string `json:"carWifi"` // the car's own hotspot
+	Chip     bool   `json:"chip"`    // the graphics chip decodes (chip.go). Off: an iDrive 8 with 0.3.8 played sound without a picture
 }
 
 func defaults() *Config {

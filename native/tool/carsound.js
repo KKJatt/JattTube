@@ -110,7 +110,7 @@ class Service {
 
 /** What a player of the car says, the same for both kinds: turned into our events for the file that plays. */
 class Out {
-    constructor(svc) { this.svc = svc; this.state = ''; this.el = null; this.tot = 0; this.err = ''; this.unit = 0; this.n = 0; this.ms = 0; this.live = false; }
+    constructor(svc) { this.svc = svc; this.state = ''; this.el = null; this.first = null; this.tot = 0; this.err = ''; this.unit = 0; this.n = 0; this.ms = 0; this.live = false; }
     begin(n, ms) { this.n = n; this.ms = ms; this.state = ''; this.err = ''; this.el = null; this.first = null; this.moved = false; this.live = false; this.last = 0; }
     onState(v) {
         this.state = String(v);
