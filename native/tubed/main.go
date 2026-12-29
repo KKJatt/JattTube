@@ -1,5 +1,5 @@
 // kk-tubed: JattTube's player. It finds and decodes YouTube videos, is a "TV" for the YouTube app of a phone, and
-// hands pictures to the renderer only while the app says the car is parked (gate.go).
+// hands pictures to the renderer only while the app shows the player's page (gate.go).
 package main
 
 import (
@@ -18,7 +18,7 @@ import (
 	"syscall"
 )
 
-const version = "0.3.7" // always the app's own number
+const version = "0.3.8" // always the app's own number
 
 func gid(name string) int {
 	g, err := user.LookupGroup(name)

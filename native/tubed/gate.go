@@ -6,7 +6,7 @@ import (
 )
 
 // Gate tracks whether the app is connected and actively viewing the player page so kk-tubed only decodes frames
-// while the app is alive (within gateTTL). Motion/park state does not block video or thumbnails.
+// while the app is alive (within gateTTL).
 const gateTTL = 6 * time.Second
 
 type Gate struct {
@@ -19,7 +19,7 @@ type Gate struct {
 
 func NewGate() *Gate { return &Gate{now: time.Now, change: make(chan struct{})} }
 
-func (g *Gate) Beat(_ bool, view bool) {
+func (g *Gate) Beat(view bool) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	was, v := g.now().Before(g.until), g.view
@@ -43,7 +43,8 @@ func (g *Gate) Close() {
 	}
 }
 
-func (g *Gate) Parked() bool { g.mu.Lock(); defer g.mu.Unlock(); return g.now().Before(g.until) }
+// Alive: the app is running and connected.
+func (g *Gate) Alive() bool { g.mu.Lock(); defer g.mu.Unlock(); return g.now().Before(g.until) }
 
 // Open: app is alive and somebody looks at the player's page (else decoding pictures is wasted work).
 func (g *Gate) Open() bool {

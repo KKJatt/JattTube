@@ -230,7 +230,7 @@ func (c *carRig) asked(m string) (k int) {
 func (c *carRig) park() {
 	go func() {
 		for i := 0; i < 600 && c.t.Context().Err() == nil; i++ {
-			c.gate.Beat(true, true)
+			c.gate.Beat(true)
 			time.Sleep(200 * time.Millisecond)
 		}
 	}()
