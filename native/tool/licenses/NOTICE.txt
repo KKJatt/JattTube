@@ -5,6 +5,9 @@ sign-in           this repository (native/tubed/account.go). Ideas for it came f
                   (github.com/bcs-asia/bcs-apps), all GPL-3.0; none of their code is in here
 kk-ffmpeg         FFmpeg n7.1.1, LGPL-2.1-or-later (LGPL-2.1.txt). Source: https://github.com/FFmpeg/FFmpeg tag n7.1.1, unchanged;
                   native/build.sh in this repository builds it
+kk-gpu            this repository (native/gpu). Has parts of FFmpeg n7.1.1 in it (LGPL-2.1-or-later, unchanged) and is made with the headers of
+                  Intel's Media SDK (MIT, mediasdk.txt); native/build.sh builds it. Which libraries the car has and how they want to be
+                  asked was found out by RideTube and Robert Nisipeanu's waze-on-cluster (GPL-3.0); none of their code is in here
 kk-qjs            QuickJS-ng (MIT, quickjs-ng.txt). Source: https://github.com/quickjs-ng/quickjs
 engine/*.whl      yt-dlp (Unlicense) and yt-dlp-ejs (Unlicense, MIT and ISC), as published on PyPI
 cacert.pem        Mozilla's CA certificates from certifi (MPL-2.0)
