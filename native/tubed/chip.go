@@ -42,6 +42,7 @@ var errChipHangs = errors.New("it hangs")
 
 type Chip struct {
 	dir, tmp string
+	off      bool // never used, nor tested (Config.Chip)
 
 	mu      sync.Mutex
 	testing bool
@@ -75,7 +76,7 @@ func codecOf(vcodec string) string {
 func (c *Chip) Use(codec, id string) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if codec == "" || c.bad[id] || c.row >= chipBad || time.Now().Before(c.rest) {
+	if c.off || codec == "" || c.bad[id] || c.row >= chipBad || time.Now().Before(c.rest) {
 		return false
 	}
 	if c.can == nil {
@@ -220,6 +221,8 @@ func (c *Chip) Report() string {
 	}
 	s := "main processor. Graphics chip: " + c.why
 	switch {
+	case c.off:
+		s = "main processor. Graphics chip: turned off"
 	case c.row >= chipBad:
 	case len(l) > 0 && time.Now().Before(c.rest):
 		s = "main processor for some minutes. The graphics chip was too slow"

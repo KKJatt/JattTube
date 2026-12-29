@@ -326,3 +326,27 @@ func TestChipGroups(t *testing.T) {
 		}
 	}
 }
+
+// As the head unit runs it: the chip is neither used nor tested, and videos play as before it.
+func TestChipOff(t *testing.T) {
+	if defaults().Chip {
+		t.Error("on by itself")
+	}
+	c, _, v := ladderRig(t, 12000*kbit)
+	runs := filepath.Join(c.dir, "chip-ran")
+	os.WriteFile(filepath.Join(c.dir, "kk-gpu"), []byte("#!/bin/sh\ntouch "+runs+"\nsleep 60\n"), 0o755)
+	c.p.chip.off = true
+	t0 := time.Now()
+	c.p.Open(Item{ID: "ladder00001"})
+	until(t, "playing", 14*time.Second, func() bool { return c.State() == Playing })
+	time.Sleep(4 * time.Second)
+	if _, _, _, h := v.report(t, "chip off", t0); h == 0 || c.p.chip.by() != "main processor" {
+		t.Errorf("%dp by the %s", h, c.p.chip.by())
+	}
+	if _, err := os.Stat(runs); err == nil {
+		t.Error("kk-gpu was started")
+	}
+	if r := c.p.chip.Report(); !strings.Contains(r, "turned off") {
+		t.Error(r)
+	}
+}

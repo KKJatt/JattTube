@@ -32,6 +32,7 @@ func (s *Server) netCheck(ctx context.Context, say func(string)) {
 	} else {
 		line(s.net.Online(), "Internet", "no connection in the MGU Store's Wi-Fi settings")
 	}
+	line(true, "Picture", "%s", s.p.chip.Report()) // before the slow steps: it is in every photo
 	step := func(what string, d time.Duration, f func(context.Context) (string, error)) bool {
 		if ctx.Err() != nil {
 			return false
@@ -96,7 +97,6 @@ func (s *Server) netCheck(ctx context.Context, say func(string)) {
 		}
 		return t, nil
 	})
-	line(true, "Picture", "%s", s.p.chip.Report())
 	b.WriteString("Finished")
 	say(b.String())
 }

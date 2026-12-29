@@ -18,7 +18,7 @@ import (
 	"syscall"
 )
 
-const version = "0.3.8" // always the app's own number
+const version = "0.3.9" // always the app's own number
 
 func gid(name string) int {
 	g, err := user.LookupGroup(name)
@@ -94,7 +94,9 @@ func setup(cfg *Config) (net.Listener, error) {
 			groups = append(groups, g)
 		}
 	}
-	groups = append(groups, chipGroups("/dev/dri/renderD*")...)
+	if cfg.Chip {
+		groups = append(groups, chipGroups("/dev/dri/renderD*")...)
+	}
 	if err = syscall.Setgroups(groups); err == nil {
 		if err = syscall.Setgid(cfg.UID); err == nil {
 			err = syscall.Setuid(cfg.UID)
@@ -182,7 +184,9 @@ func main() {
 	if rin != nil {
 		p.car = NewCar(rin, rout, cfg.Media)
 	}
-	go p.chip.Test()
+	if p.chip.off = !cfg.Chip; cfg.Chip {
+		go p.chip.Test()
+	}
 	l := NewLounge(cfg, n, p)
 	s := &Server{cfg: cfg, net: n, p: p, l: l, res: res, find: res.another(), yt: yt, gate: gate, sink: sink, conns: map[*conn]bool{}, saved: prefs{Volume: 100},
 		thumbs: &Thumbs{n: n, host: cfg.Thumbs, gate: gate, out: sheet, cache: map[string]*image.YCbCr{}}}
