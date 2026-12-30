@@ -8,6 +8,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -23,8 +24,8 @@ type Streams struct {
 	base    string
 	mu      sync.Mutex
 	m       map[string]*source
-	chunk   int64 // a piece
-	ahead   int64 // read ahead of a picture's reader at most
+	chunk   int64 // a piece of what is needed soon
+	ahead   int64 // read ahead of a picture's reader at most: about three minutes in 1080p
 	stall   time.Duration
 	failed  error // why the last piece did not come
 	refresh func(ctx context.Context, id string) (*Resolved, error)
@@ -33,12 +34,27 @@ type Streams struct {
 	most    atomic.Int64 // read ahead of a picture's reader for now; 0: ahead
 }
 
-const behind = 10 << 20 // kept for a jump back
+const (
+	behind     = 10 << 20 // kept for a jump back
+	aheadLeast = 32 << 20 // also where the head unit has little memory left
+	chunkMost  = 4 << 20
+)
+
+// room: how much of a video is read ahead. A sixteenth of the memory that is free now, as two versions of it can be there
+// at once.
+func (s *Streams) room() int64 {
+	b, _ := os.ReadFile("/proc/meminfo")
+	_, v, _ := strings.Cut(string(b), "MemAvailable:")
+	v, _, _ = strings.Cut(v, "kB")
+	kb, _ := strconv.ParseInt(strings.TrimSpace(v), 10, 64)
+	return min(s.ahead, max(kb<<10/16, aheadLeast))
+}
 
 type source struct {
 	all    *Streams
 	id     string // video
 	audio  bool
+	ahead  int64 // read ahead of its reader at most
 	ctx    context.Context
 	stop   context.CancelFunc
 	mu     sync.Mutex
@@ -76,7 +92,7 @@ func NewStreams(n *Net) (*Streams, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Streams{net: n, base: "http://" + ln.Addr().String() + "/", m: map[string]*source{}, chunk: 1 << 20, ahead: 32 << 20, stall: 7 * time.Second}
+	s := &Streams{net: n, base: "http://" + ln.Addr().String() + "/", m: map[string]*source{}, chunk: 1 << 20, ahead: 96 << 20, stall: 7 * time.Second}
 	go http.Serve(ln, s)
 	return s, nil
 }
@@ -99,7 +115,7 @@ func (s *Streams) Add(id string, audio bool, st *Stream) string {
 	}
 	ctx, stop := context.WithCancel(context.Background())
 	t := token()
-	s.m[t] = &source{all: s, id: id, audio: audio, s: st, fresh: time.Now(), ctx: ctx, stop: stop, wake: make(chan struct{})}
+	s.m[t] = &source{all: s, id: id, audio: audio, ahead: s.room(), s: st, fresh: time.Now(), ctx: ctx, stop: stop, wake: make(chan struct{})}
 	return s.base + t
 }
 func (s *Streams) at(u string) *source {
@@ -242,6 +258,7 @@ type meter struct {
 	mu   sync.Mutex
 	on   int
 	t    time.Time
+	was  float64 // seconds before t that count too: pieces of a fast connection are too short to tell alone
 	n    int64
 	rate float64 // over some seconds
 	now  float64 // over the last one or two: a connection that gets bad shows at once
@@ -251,28 +268,32 @@ func (m *meter) add(on int, n int64) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.on == 0 {
-		m.t, m.n = time.Now(), 0
+		m.t = time.Now()
 	}
 	m.on += on
 	m.n += n
-	if d := time.Since(m.t).Seconds(); d >= 1 || d >= 0.3 && m.on == 0 || d >= 0.6 && m.rate == 0 {
+	d := m.was + time.Since(m.t).Seconds()
+	if d >= 1 || d >= 0.3 && m.on == 0 || d >= 0.6 && m.rate == 0 {
 		if r := float64(m.n) / d; m.rate == 0 {
 			m.rate, m.now = r, r
 		} else {
 			m.rate += (r - m.rate) * min(0.5, 0.35*d)
 			m.now += (r - m.now) * min(0.9, 0.7*d)
 		}
-		m.t, m.n = time.Now(), 0
+		m.t, m.was, m.n = time.Now(), 0, 0
+	} else if m.on == 0 {
+		m.was = d
 	}
 }
 
-// part is about a second of the connection: a slow one is not held up by what is not needed yet.
-func (s *Streams) part() int64 {
+// part is about a second of the connection: a slow one is not held up by what is not needed yet. What lies far after the
+// reader comes in larger ones: a fast connection would mostly wait for answers.
+func (s *Streams) part(far int64) int64 {
 	v := int64(s.Speed())
 	if v == 0 {
 		v = 256 << 10
 	}
-	return min(s.chunk, max(v, 128<<10))
+	return min(max(s.chunk, min(far, chunkMost)), max(v, 128<<10))
 }
 
 // Expect: what it was last time, until it is known.
@@ -289,7 +310,7 @@ func (s *Streams) Speed() float64 {
 	s.meter.mu.Lock()
 	defer s.meter.mu.Unlock()
 	v := min(s.meter.rate, s.meter.now)
-	if d := time.Since(s.meter.t).Seconds(); s.meter.on > 0 && d > 1.5 { // nothing has come since
+	if d := s.meter.was + time.Since(s.meter.t).Seconds(); s.meter.on > 0 && d > 1.5 { // nothing has come since
 		v = min(v, float64(s.meter.n)/d)
 	}
 	return v
@@ -327,7 +348,7 @@ func (x *source) pump() {
 	for _, p := range x.pieces {
 		wanted := p.stop == nil && (p.at == 0 || x.size > 0 && p.at > x.size-64<<10) // every jump looks at the file's two ends
 		for _, h := range x.heads {
-			wanted = wanted || p.end >= h.at-behind && p.at <= h.at+x.all.ahead+x.all.chunk && !(p.stop != nil && p.end < h.at)
+			wanted = wanted || p.end >= h.at-behind && p.at <= h.at+x.ahead+x.all.chunk && !(p.stop != nil && p.end < h.at)
 		}
 		if wanted {
 			keep = append(keep, p)
@@ -339,7 +360,7 @@ func (x *source) pump() {
 	x.pieces = keep
 	for i := len(x.heads) - 1; i >= 0; i-- {
 		h := x.heads[i]
-		most := x.all.ahead
+		most := x.ahead
 		if m := x.all.most.Load(); m > 0 {
 			most = min(most, m)
 		}
@@ -373,9 +394,9 @@ func (x *source) pump() {
 				if x.busy >= 2 || x.busy >= 1 && x.size == 0 {
 					return
 				}
-				p = &piece{at: pos, end: min(pos+x.all.part()-1, h.end)}
+				p = &piece{at: pos, end: min(pos+x.all.part(pos-h.at)-1, h.end)}
 				if x.audio { // small ones: the first picture comes over the same line
-					p.end = min(p.end, pos+256<<10-1)
+					p.end = min(p.end, pos+min(x.all.chunk, 256<<10)-1)
 				}
 				if x.size > 0 {
 					p.end = min(p.end, x.size-1)
