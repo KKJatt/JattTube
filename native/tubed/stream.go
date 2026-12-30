@@ -67,7 +67,8 @@ type source struct {
 	heads  []*head // who reads now, the newest last
 	last   int64   // where the last one was
 	busy   int
-	rest   bool // nothing more is loaded: a smaller version takes over
+	rest   bool  // nothing more is loaded: another version takes over
+	kept   int64 // what a resting one has from here on stays until it is read again
 	wake   chan struct{}
 	index  []fragment // where each part of it lies (Stock)
 	looked bool
@@ -184,7 +185,10 @@ func (s *Streams) Ahead(u string) (n int64, all, waits bool) {
 func (s *Streams) Rest(u string) {
 	if src := s.at(u); src != nil {
 		src.mu.Lock()
-		src.rest = true
+		src.rest, src.kept = true, src.last
+		if k := len(src.heads); k > 0 {
+			src.kept = src.heads[k-1].at
+		}
 		for _, p := range src.pieces {
 			if p.stop != nil {
 				p.stop()
@@ -344,15 +348,22 @@ func (x *source) pump() {
 	if x.dead || x.rest || x.ctx.Err() != nil || len(x.heads) == 0 {
 		return
 	}
+	for _, h := range x.heads {
+		if h.at >= x.kept-behind { // not the look at the file's beginning, which comes first
+			x.kept = 0
+		}
+	}
 	keep := x.pieces[:0]
 	for _, p := range x.pieces {
 		wanted := p.stop == nil && (p.at == 0 || x.size > 0 && p.at > x.size-64<<10) // every jump looks at the file's two ends
+		wanted = wanted || x.kept > 0 && p.stop == nil && p.end >= x.kept-behind
 		for _, h := range x.heads {
 			wanted = wanted || p.end >= h.at-behind && p.at <= h.at+x.ahead+x.all.chunk && !(p.stop != nil && p.end < h.at)
 		}
-		if wanted {
+		if wanted || p.at == 0 && len(p.b) > 0 { // what came of the beginning stays: every decoder starts with it
 			keep = append(keep, p)
-		} else if p.stop != nil {
+		}
+		if !wanted && p.stop != nil {
 			p.stop()
 		}
 	}
