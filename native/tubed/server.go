@@ -135,7 +135,7 @@ type request struct {
 	N      int      `json:"n"`
 	Item   Item     `json:"item"`
 	IDs    []string `json:"ids"`
-	Next   []string `json:"next"` // the previews of the page after
+	At     []int    `json:"at"` // where their previews go
 	Cols   int      `json:"cols"`
 	Height int      `json:"height"`
 	Sound  string   `json:"sound"`
@@ -247,7 +247,7 @@ func (s *Server) Serve(ln net.Listener) {
 		for {
 			ch := s.gate.Changed()
 			if !s.gate.Alive() {
-				s.thumbs.Show(nil, 0)
+				s.thumbs.Show(0, nil, nil, 0)
 			}
 			select {
 			case <-ch:
@@ -331,6 +331,17 @@ func (s *Server) do(c *conn, r request) {
 			m := map[string]any{"ev": "home", "n": r.N, "items": append([]Item{}, l...)}
 			if err != nil {
 				log.Printf("Home: %v", err)
+				m["error"] = plain(err)
+			}
+			s.send(c, m)
+		})
+		return
+	case "more":
+		async(func() {
+			l, end, err := s.acc.More(bg, r.I, r.ID)
+			m := map[string]any{"ev": "more", "n": r.N, "items": append([]Item{}, l...), "end": end}
+			if err != nil {
+				log.Printf("Home, more: %v", err)
 				m["error"] = plain(err)
 			}
 			s.send(c, m)
@@ -447,7 +458,7 @@ func (s *Server) do(c *conn, r request) {
 	case "remove":
 		s.p.Remove(s.p.Where(r.I, r.ID))
 	case "thumbs":
-		s.thumbs.Show(r.IDs, r.Cols, r.Next...)
+		s.thumbs.Show(r.N, r.IDs, r.At, r.Cols)
 	case "unlink":
 		s.l.Forget()
 		if s.page != nil {

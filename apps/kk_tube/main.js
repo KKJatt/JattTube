@@ -22,6 +22,8 @@ const TABS = ['Home', 'Player', 'Search', 'Queue', 'Phone'];
 const HOME = 0, PLAYER = 1, SEARCH = 2, QUEUE = 3, PHONE = 4;
 const HUD_MS = 5000;
 const TH = { w: 280, h: 158, px: 294, py: 220, rows: 2, k: 0.9, y: 120 };
+const PY = TH.py * TH.k;                             // from one row of cards to the next
+const SHEET_ROWS = 6, SHEET_PY = 160;                // the previews' sheet (native/tubed/thumbs.go): row r of a page is its row r % 6
 const KEYS = ['1234567890', 'qwertyuiop', 'asdfghjkl', 'zxcvbnm-\''];
 
 mgu.run({
@@ -33,12 +35,15 @@ mgu.run({
         const c = new Client(log);
         let tab = PLAYER, hudT = 0, scrub = null, seekRect = null, volT = 0;
         let cols = 5, gridX = 20;
-        let query = '', keyboard = true, busy = false, busyT = 0, results = [], resPage = 0, resError = '', asked = 0, sheetFor = '', added = {};
+        let query = '', keyboard = true, busy = false, busyT = 0, results = [], resPage = 0, resError = '', asked = 0, sheetFor = '', sheetN = 0, have = [], added = {};
         let queueY = 0, queueShow = false;
         let code = '', codeT = 0, codeError = '', codeBusy = false;
         let calmOf = '', calmT = 0;
         let acc = null, accT = 0, begun = false;                        // the YouTube account, as the player last told
-        let home = [], homeAt = 0, homePage = 0, homeError = '', homeBusy = false, homeT = 0, homeN = 0;
+        let home = [], homeAt = 0, homeError = '', homeBusy = false, homeT = 0, homeN = 0;
+        let homeY = 0, homeMax = 0, homeEnd = false, moreBusy = false, moreT = 0, moreWait = 0;  // how far down, and the videos after these
+        let trail = [], speed = 0, upward = false, glideT = 0, aim = null, focusWas = null; // the finger's last moves, and what they set going
+        let plusOn = '', caught = false;                                 // the finger went down on a card's plus; it stopped a page on the move
         let dirty = true, drawnT = 0, moving = false, placeWas = null;   // see the loop: a page is drawn again when something changed
         let skipTo = null, skipT = null, skipId = '', skipBy = 0, tapT = 0;
         let quietT = 0, page = { urls: [], why: '' }, pageT = 0, pageAt = 0, qrOf = '', qrCode = null;
@@ -63,7 +68,7 @@ mgu.run({
         };
         c.on('up', () => {
             if (display.gpu && display.gpu.renewVideos) display.gpu.renewVideos();
-            sheetFor = '';
+            sheetFor = ''; have = []; moreBusy = false;
             push(); beat();
             if (busy) { busyT = Date.now(); askSearch(++asked); }
             codeBusy = false; codeT = 0; // an answer on its way was lost with the connection
@@ -80,7 +85,7 @@ mgu.run({
 
         const go = (i) => {
             if (i === QUEUE && tab !== QUEUE) queueShow = true;
-            tab = i; hudT = Date.now(); scrub = null; redraw();
+            tab = i; hudT = Date.now(); scrub = null; speed = 0; aim = null; redraw();
             if (i === PHONE) { wantCode(); wantPage(); }
             if (i === HOME && acc && acc.state === 'in') askHome(false);
             beat();
@@ -373,30 +378,67 @@ mgu.run({
             cv.text((page + 1) + ' / ' + pages, right - 157, 90, 24, t.dim, { align: 'center', font: 'label' });
             pill(cv, t, right - 120, 54, 120, 54, 'More', () => turn(Math.min(pages - 1, page + 1)), 'pagedown');
         };
-        /** one page of videos with their previews: a tap plays, the plus adds to the queue (see onTouch below) */
-        const drawGrid = (cv, t, all, page, m) => {
-            const S = t.sel || t.accent, k = TH.k, per = m.per, list = all.slice(page * per, (page + 1) * per);
-            const ids = cols + ':' + list.map((x) => x.id).join();
-            if (sheetFor !== ids) { sheetFor = ids; c.send('thumbs', { ids: list.map((x) => x.id), cols, next: all.slice((page + 1) * per, (page + 2) * per).map((x) => x.id) }); }
-            cv.video(SHEET, gridX, TH.y, m.sw, m.sh, 0);
-            for (let i = 1; i < cols; i++) cv.fillRect(gridX + (i * TH.px - (TH.px - TH.w)) * k - 1, TH.y - 1, (TH.px - TH.w) * k + 2, m.sh + 2, t.bg);
-            cv.fillRect(gridX - 1, TH.y + TH.h * k - 1, m.sw + 2, (TH.py - TH.h) * k + 2, t.bg);
-            for (let i = 0; i < per; i++) {
-                const x = gridX + (i % cols) * TH.px * k, y = TH.y + Math.floor(i / cols) * TH.py * k, w = TH.w * k, h = TH.h * k, it = list[i];
-                if (!it) { cv.fillRect(x - 1, y - 1, w + 2, h + 2, t.bg); continue; }
+        /**
+         * The videos' cards with their previews, scrolled down by y, on the page from TH.y - 6 to bottom: a tap plays, the
+         * plus adds to the queue. ahead: how many rows below the ones in sight are fetched already, or -1: the ones above. from: res0 is this one.
+         */
+        const drawGrid = (cv, t, all, y, bottom, ahead, from, m) => {
+            const S = t.sel || t.accent, k = TH.k, top = TH.y - 6, w = TH.w * k, h = TH.h * k, rows = Math.ceil(all.length / cols);
+            const r0 = Math.floor(y / PY), r1 = Math.min(rows - 1, Math.floor((y + bottom - TH.y - 1) / PY));
+            const cell = (n) => (Math.floor(n / cols) % SHEET_ROWS) * cols + n % cols;
+            // the rows in sight first, then the ones to come, then the one just left; on the way up the ones above come first
+            const want = [], also = (r) => { if (r >= 0 && r < rows && want.length < SHEET_ROWS) want.push(r); };
+            for (let r = r0; r <= r1; r++) also(r);
+            if (ahead < 0) [r0 - 1, r0 - 2, r1 + 1].forEach(also);
+            else { for (let r = r1 + 1; r <= r1 + ahead; r++) also(r); also(r0 - 1); }
+            const ids = [], at = [];
+            want.forEach((r) => all.slice(r * cols, (r + 1) * cols).forEach((it, i) => { ids.push(it.id); at.push(cell(r * cols + i)); }));
+            const key = cols + ':' + at.join() + ':' + ids.join();
+            if (sheetFor !== key) {
+                sheetFor = key;
+                ids.forEach((id, i) => { if (have[at[i]] !== id) have[at[i]] = ''; });
+                c.send('thumbs', { n: ++sheetN, ids, at, cols });
+            }
+            for (let r = r0; r <= r1; r++) {
+                const ry = TH.y + r * PY - y, a = Math.max(top, ry), b = Math.min(bottom, ry + h);
+                if (b <= a) continue;
+                cv.clip(gridX, a, m.sw, b - a);
+                cv.video(SHEET, gridX, ry - (r % SHEET_ROWS) * SHEET_PY * k, m.sw, SHEET_ROWS * SHEET_PY * k, 0);
+            }
+            cv.clip(gridX - 2, top, m.sw + 4, bottom - top);
+            for (let n = r0 * cols; n < (r1 + 1) * cols; n++) {
+                const i = n % cols, x = gridX + i * TH.px * k, cy = TH.y + Math.floor(n / cols) * PY - y, it = all[n];
+                if (i) cv.fillRect(x - (TH.px - TH.w) * k - 1, cy - 1, (TH.px - TH.w) * k + 2, h + 2, t.bg);
+                if (!it) { cv.fillRect(x - 1, cy - 1, w + 2, h + 2, t.bg); continue; }
+                if (have[cell(n)] !== it.id) cv.fillRect(x, cy, w, h, '#101010'); // not there yet: never another video's
                 const dur = it.live ? 'LIVE' : it.duration ? time(it.duration) : '';
                 if (dur) {
                     const dw = cv.textWidth(dur, 18, L) + 14;
-                    cv.roundRect(x + w - dw - 6, y + h - 32, dw, 26, 5, it.live ? (t.flat ? withAlpha(S, 0.9) : '#c4001acc') : '#000000cc');
-                    cv.text(dur, x + w - 13, y + h - 13, 18, '#ffffff', { align: 'right', font: 'label' });
+                    cv.roundRect(x + w - dw - 6, cy + h - 32, dw, 26, 5, it.live ? (t.flat ? withAlpha(S, 0.9) : '#c4001acc') : '#000000cc');
+                    cv.text(dur, x + w - 13, cy + h - 13, 18, '#ffffff', { align: 'right', font: 'label' });
                 }
-                wrap(cv, titleOf(it), 18, w - 4, 2, L).forEach((l, j) => cv.text(l, x + 2, y + h + 20 + j * 20, 18, t.text, L));
-                cv.target(x, y, w, h + 44, () => { c.send('open', { item: it }); go(PLAYER); }, 'res' + i, 6);
+                wrap(cv, titleOf(it), 18, w - 4, 2, L).forEach((l, j) => cv.text(l, x + 2, cy + h + 20 + j * 20, 18, t.text, L));
+                const a = Math.max(top, cy), b = Math.min(bottom, cy + h + 44);
+                if (b - a > 10) {
+                    cv.target(x, a, w, b - a, () => {
+                        const plus = plusOn === it.id, stop = caught;
+                        plusOn = ''; caught = false;
+                        if (plus) add(it); else if (!stop) { c.send('open', { item: it }); go(PLAYER); }
+                    }, 'res' + (n - from), 6);
+                }
                 const inq = added[it.id];
-                cv.circle(x + w - 24, y + 24, 19, inq ? withAlpha(t.flat ? t.accent2 : S, 0.95) : '#000000b3');
-                if (inq) cv.polyline([[x + w - 33, y + 24], [x + w - 26, y + 31], [x + w - 15, y + 17]], 3, '#ffffff');
-                else { cv.fillRect(x + w - 33, y + 22.5, 18, 3, '#ffffff'); cv.fillRect(x + w - 25.5, y + 15, 3, 18, '#ffffff'); }
+                cv.circle(x + w - 24, cy + 24, 19, inq ? withAlpha(t.flat ? t.accent2 : S, 0.95) : '#000000b3');
+                if (inq) cv.polyline([[x + w - 33, cy + 24], [x + w - 26, cy + 31], [x + w - 15, cy + 17]], 3, '#ffffff');
+                else { cv.fillRect(x + w - 33, cy + 22.5, 18, 3, '#ffffff'); cv.fillRect(x + w - 25.5, cy + 15, 3, 18, '#ffffff'); }
             }
+            cv.noclip();
+        };
+        c.on('thumbs', (m) => { if (m.n === sheetN) have = m.in || []; });
+        const add = (it) => { if (!added[it.id]) { added[it.id] = true; c.send('add', { item: it }); redraw(); } };
+        /** the video whose plus is at x, y: '' for none */
+        const plusAt = (all, y, x, py) => {
+            const i = Math.floor((x - gridX) / (TH.px * TH.k)), r = Math.floor((py - TH.y + y) / PY), it = i >= 0 && i < cols && r >= 0 ? all[r * cols + i] : null;
+            return it && Math.abs(x - (gridX + i * TH.px * TH.k + TH.w * TH.k - 24)) < 32 && Math.abs(py - (TH.y + r * PY - y + 24)) < 32 ? it.id : '';
         };
         const drawSearch = (cv, t) => {
             searchLate();
@@ -417,14 +459,14 @@ mgu.run({
             if (paged) pager(cv, t, right, resPage, pages, (p) => { resPage = p; });
             if (busy) { spinner(cv, t, W / 2, 290, 36); return undefined; }
             if (resError || !results.length) { note(cv, t, 270, resError ? 'The search did not work' : 'Nothing found', [resError || 'Try other words.']); return undefined; }
-            drawGrid(cv, t, results, resPage, m);
+            drawGrid(cv, t, results, resPage * TH.rows * PY, TH.y + TH.rows * PY, TH.rows, resPage * m.per, m);
             return undefined;
         };
 
         /* ---------------- Home: what YouTube recommends to whoever is signed in ---------------- */
         const askHome = (fresh) => {
             if (fresh || Date.now() - homeAt > 25 * 60000 || Date.now() < homeAt) home = []; // no new cards under a finger
-            homeBusy = true; homeT = Date.now(); homeError = '';
+            homeBusy = true; homeT = Date.now(); homeError = ''; moreBusy = false;
             c.send('home', { n: ++homeN, fresh });
         };
         c.on('home', (m) => {
@@ -432,26 +474,57 @@ mgu.run({
             homeBusy = false; homeT = Date.now();
             homeError = m.error ? clean(m.error, 'YouTube did not answer.') : '';
             if (homeError) return;
-            const same = home.length && home.map((x) => x.id).join() === m.items.map((x) => x.id).join();
+            const same = home.length && home.every((x, i) => m.items[i] && m.items[i].id === x.id); // and perhaps more after them
             home = m.items; homeAt = Date.now();
-            if (!same) homePage = 0;
+            if (!same) { homeY = 0; speed = 0; upward = false; aim = null; homeEnd = false; moreWait = 0; }
         });
+        // the videos after these: asked for while there are still some rows to go
+        const askMore = () => {
+            moreBusy = true; moreT = Date.now();
+            c.send('more', { n: homeN, i: home.length, id: home[home.length - 1].id });
+        };
+        c.on('more', (m) => {
+            if (m.n !== homeN || !moreBusy) return;
+            moreBusy = false; moreT = Date.now(); moreWait = m.error ? 5000 : 0;
+            if (m.error) return;
+            const seen = new Set(home.map((x) => x.id)), l = m.items.filter((x) => !seen.has(x.id));
+            home = home.concat(l); homeEnd = !!m.end;
+            if (!l.length) moreWait = 5000;
+        });
+        /** the page goes on after the finger has left it, slower and slower; or to the card the controller is on */
+        const glide = () => {
+            const now = Date.now(), dt = Math.max(0, Math.min(60, now - glideT));
+            glideT = now;
+            if (tab !== HOME || display.sheet) { speed = 0; aim = null; trail = []; return; }
+            if (display.dragging) return;
+            if (trail.length) { // the finger has just left
+                const end = trail[trail.length - 1].t, l = trail.filter((q) => end - q.t < 100);
+                if (now - end < 80 && l.length > 1) speed = Math.max(-4, Math.min(4, l.slice(1).reduce((a, q) => a + q.dy, 0) / Math.max(15, end - l[0].t)));
+                trail = [];
+            }
+            const was = homeY;
+            if (speed) { homeY += speed * dt; speed *= Math.exp(-dt / 400); if (Math.abs(speed) < 0.03) speed = 0; }
+            if (aim !== null) { homeY += (aim - homeY) * 0.35; if (Math.abs(aim - homeY) < 1) { homeY = aim; aim = null; } }
+            homeY = Math.max(0, Math.min(homeMax, homeY));
+            if (homeY !== was) { upward = homeY < was; redraw(); }
+            if (homeY === (speed < 0 ? 0 : homeMax)) speed = 0;
+        };
         c.on('account', (m) => {
             const was = acc ? acc.state : '';
             acc = m; accT = Date.now();
-            if (m.state !== 'in') { home = []; homeAt = 0; homeError = ''; homeBusy = false; homeN++; }
+            if (m.state !== 'in') { home = []; homeAt = 0; homeError = ''; homeBusy = false; moreBusy = false; homeN++; }
             if (!begun) { begun = true; if (m.state === 'in' && !(c.p && c.p.item)) go(HOME); } // the app has just been opened
             else if (tab === HOME && m.state === 'in' && was !== 'in') askHome(false);
         });
         c.on('state', () => { // the internet came a little later
+            if (moreBusy && Date.now() - moreT > 95000) moreBusy = false;
             if (homeBusy && Date.now() - homeT > 95000) { homeBusy = false; homeError = 'YouTube did not answer. Try again.'; }
             if (tab === HOME && acc && acc.state === 'in' && homeError && !home.length && c.info.online && Date.now() - homeT > 60000) askHome(false);
         });
         const drawHome = (cv, t) => {
             if (!acc) return spinner(cv, t, W / 2, 270, 36);
             if (acc.state !== 'in') return drawSignIn(cv, t);
-            const m = measure(cv), left = gridX, right = gridX + m.sw, pages = Math.max(1, Math.ceil(home.length / m.per));
-            homePage = Math.min(homePage, pages - 1);
+            const m = measure(cv), left = gridX;
             cv.text('Recommended', left, 92, 34, t.text, B);
             const x = left + 250;
             pill(cv, t, x, 54, 150, 54, 'Refresh', () => { if (!homeBusy || home.length) askHome(true); }, 'refresh');
@@ -461,8 +534,25 @@ mgu.run({
                 else spinner(cv, t, W / 2, 290, 36);
                 return undefined;
             }
-            if (pages > 1) pager(cv, t, right, homePage, pages, (p) => { homePage = p; });
-            return drawGrid(cv, t, home, homePage, m);
+            const rows = Math.ceil(home.length / cols), bottom = G.pageBottom(cv), view = bottom - TH.y, wait = homeEnd ? 0 : 70;
+            homeMax = Math.max(0, rows * PY - 8 + wait - view);
+            homeY = Math.min(homeY, homeMax);
+            // the controller on a card that is not whole: the page moves, and the next row shows
+            if (display.focusKey !== focusWas) {
+                focusWas = display.focusKey;
+                const f = /^tgt:res(\d+)$/.exec(focusWas || ''), r = f ? Math.floor(f[1] / cols) : 0;
+                if (f) aim = Math.max(0, Math.min(homeMax, Math.max((r + 1) * PY + 30 - view, Math.min(homeY, r * PY - 30))));
+            }
+            // who does not scroll pays for one row more than there is to see; who does never waits at the end
+            if (!homeEnd && !moreBusy && !homeBusy && Math.floor(homeY / PY) + (homeY > 0 ? 7 : 4) > rows && (Date.now() - moreT > moreWait || Date.now() < moreT)) askMore();
+            drawGrid(cv, t, home, homeY, bottom, upward ? -1 : homeY > 0 ? (speed > 1 ? 3 : 2) : 1, 0, m);
+            if (moreBusy && TH.y + rows * PY - homeY + 58 < bottom) spinner(cv, t, W / 2, TH.y + rows * PY - homeY + 28, 22);
+            if (homeMax > 0) {
+                const bh = Math.max(40, view * view / (view + homeMax)), bar = { x: sides(cv).r + 9, y: TH.y + (view - bh) * homeY / homeMax, w: 6, h: bh };
+                cv.roundRect(bar.x, bar.y, bar.w, bar.h, 3, '#ffffff4d');
+                cv.scroll = { y: TH.y - 6, bar };
+            }
+            return undefined;
         };
         /** the thin line under a panel's heading */
         const rule = (cv, t, x, w) => { if (t.flat) cv.fillRect(x, 141, w, 1.5, t.line); };
@@ -564,6 +654,15 @@ mgu.run({
         const queueMax = (cv) => Math.max(0, c.queue.length * STEP - (G.pageBottom(cv) - 112));
         let qMax = 0;
         ctx.onScroll((dy) => {
+            if (tab === HOME) { // a finger; the controller goes from card to card instead
+                if (!display.dragging) return false;
+                const to = Math.max(0, Math.min(homeMax, homeY + dy)), was = homeY;
+                homeY = to; plusOn = ''; caught = false; aim = null; redraw();
+                if (to !== was) upward = to < was;
+                trail.push({ t: Date.now(), dy });
+                if (trail.length > 40) trail.shift();
+                return to !== was;
+            }
             if (tab !== QUEUE) return false;
             const y = Math.max(0, Math.min(qMax, queueY + dy)), moved = y !== queueY;
             redraw();
@@ -700,7 +799,12 @@ mgu.run({
         // one tap: the controls, or away with them; two on the left or right side: ten seconds back or on
         ctx.onTap((x) => {
             redraw();
-            if (tab !== PLAYER) return;
+            if (tab !== PLAYER) { // beside a card, but still on its plus
+                const it = plusOn && (tab === HOME ? home : results).find((q) => q.id === plusOn);
+                plusOn = ''; caught = false;
+                if (it) add(it);
+                return;
+            }
             const now = Date.now(), side = x < W * 0.33 ? -1 : x > W * 0.67 ? 1 : 0, d = now - tapT;
             tapT = now;
             if (side && c.p && c.p.item && ((d >= 0 && d < 380) || skipTo !== null)) skip(side * 10);
@@ -709,17 +813,9 @@ mgu.run({
         const plainTouch = display.onTouch;
         display.onTouch = (phase, x, y) => {
             redraw();
-            const [cards, at] = tab === SEARCH && !keyboard && !busy ? [results, resPage] : tab === HOME ? [home, homePage] : [[], 0];
-            if (phase === 1 && cards.length) {
-                const k = TH.k, i = Math.floor((x - gridX) / (TH.px * k)), j = Math.floor((y - TH.y) / (TH.py * k)), n = j * cols + i;
-                const it = i >= 0 && i < cols && j >= 0 && j < TH.rows ? cards[at * cols * TH.rows + n] : null;
-                if (it) {
-                    const px = gridX + i * TH.px * k + TH.w * k - 24, py = TH.y + j * TH.py * k + 24;
-                    if (Math.abs(x - px) < 32 && Math.abs(y - py) < 32) {
-                        if (!added[it.id]) { added[it.id] = true; c.send('add', { item: it }); }
-                        return true;
-                    }
-                }
+            if (phase === 1) {
+                caught = tab === HOME && Math.abs(speed) > 0.1; speed = 0; aim = null; trail = [];
+                plusOn = caught ? '' : tab === HOME ? plusAt(home, homeY, x, y) : tab === SEARCH && !keyboard && !busy ? plusAt(results, resPage * TH.rows * PY, x, y) : '';
             }
             return plainTouch(phase, x, y);
         };
@@ -727,6 +823,7 @@ mgu.run({
         ctx.loop('MAIN', 20, async () => {
             if (scrub !== null && !(c.p && c.p.item && c.p.item.id === scrubId)) scrub = null;
             if (c.up && height() !== pushed) push();
+            glide();
             const p = c.p, playing = !!(p && p.item), full = tab === PLAYER && playing && display.own() && !display.sheet;
             display.fullscreen(full, full && hiding());
             // a video with nothing over it: the renderer shows each new picture by itself, there is little to say
@@ -770,12 +867,12 @@ mgu.run({
         /* ---------------- rows of our own in Settings ---------------- */
         ctx.settingsRow({
             label: 'About JattTube',
-            value: 'Version ' + (ctx.spec.version || '0.3.10'),
+            value: 'Version ' + (ctx.spec.version || '0.3.11'),
             open: () => cardSheet({
                 title: 'About JattTube',
                 heading: 'JattTube was made by KKJatt',
                 subtitle: 'USA Hummer H2 Edition  ·  Full-screen passenger YouTube for BMW MGU',
-                rows: [['CREATOR', 'KKJatt'], ['APP', 'JattTube'], ['VERSION', ctx.spec.version || '0.3.10']],
+                rows: [['CREATOR', 'KKJatt'], ['APP', 'JattTube'], ['VERSION', ctx.spec.version || '0.3.11']],
                 note: 'JattTube was made by KKJatt. Works parked or in motion with phone remote support.',
                 actions: [],
             }),

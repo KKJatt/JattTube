@@ -116,6 +116,9 @@ func newTV(t *testing.T) (*fakeTV, *Account) {
 				t.Errorf("Home without a key")
 			}
 			a := pop(&f.home, homePage("", shelf(vidTile("homehome001", "One", "C", timeTag("3:05", "DEFAULT")))))
+			if a == "502" {
+				w.WriteHeader(502)
+			}
 			if a == "401" {
 				w.WriteHeader(401)
 				a = `{"error":{"code":401,"status":"UNAUTHENTICATED"}}`
@@ -272,6 +275,60 @@ func TestHomeOnlyVideos(t *testing.T) {
 	})
 	if _, err := a.Home(context.Background(), true); err == nil || !strings.Contains(err.Error(), "watch history") || !a.SignedIn() {
 		t.Error(err)
+	}
+}
+
+// Scrolling on: the page's next part, then a new page without what is there already, and an end.
+func TestHomeGoesOn(t *testing.T) {
+	f, a := newTV(t)
+	signIn(t, f, a)
+	bg := context.Background()
+	tiles := func(from, n int) string {
+		l := []string{}
+		for i := range n {
+			l = append(l, vidTile(fmt.Sprintf("video%06d", from+i), "V", "C", timeTag("3:05", "DEFAULT")))
+		}
+		return shelf(l...)
+	}
+	const more = `,"continuations":[{"nextContinuationData":{"continuation":"PAGE2"}}]`
+	part := func(more, s string) string {
+		return `{"continuationContents":{"sectionListContinuation":{"contents":[` + s + `]` + more + `}}}`
+	}
+	f.set(func() { f.home = []string{homePage(more, tiles(0, 40))} })
+	l, err := a.Home(bg, true)
+	if err != nil || len(l) != 40 || f.homes != 1 {
+		t.Fatal("more than one question for a page nobody has scrolled", len(l), err, f.homes)
+	}
+	f.set(func() { f.home = []string{part("", tiles(35, 25)), homePage("", tiles(50, 30))} })
+	l, end, err := a.More(bg, 40, "video000039")
+	if err != nil || end || len(l) != 20 || l[0].ID != "video000040" || f.homes != 2 {
+		t.Fatal(len(l), end, err, f.homes)
+	}
+	if l, _, _ = a.More(bg, 40, "video000039"); len(l) != 20 || f.homes != 2 {
+		t.Error("asked again for what is there", len(l), f.homes)
+	}
+	if l, _, _ = a.More(bg, 40, "another0000"); len(l) != 60 || f.homes != 2 {
+		t.Error("another list: all of it", len(l))
+	}
+	if l, end, err = a.More(bg, 60, "video000059"); err != nil || end || len(l) != 20 || l[0].ID != "video000060" {
+		t.Error("a new page goes on below", len(l), end, err)
+	}
+	f.set(func() { f.home = []string{"502", "502"} })
+	if l, end, err = a.More(bg, 80, "video000079"); err == nil || end || len(l) != 0 {
+		t.Error("no answer is not the end", len(l), end, err)
+	}
+	f.set(func() {
+		f.home = []string{homePage("", tiles(0, 9)), homePage("", tiles(0, 9)), homePage("", tiles(0, 9))}
+	})
+	if l, end, err = a.More(bg, 80, "video000079"); err != nil || !end || len(l) != 0 {
+		t.Error("the end", len(l), end, err)
+	}
+	n := f.homes
+	if _, end, _ = a.More(bg, 80, "video000079"); !end || f.homes != n {
+		t.Error("asked for ever")
+	}
+	if l, _ = a.Home(bg, false); len(l) != 80 {
+		t.Error("Home again: all that was there", len(l))
 	}
 }
 

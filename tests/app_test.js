@@ -75,8 +75,8 @@ hu.start();
     // search: typed, sent, previews
     hu.display.onTab(2); await draw(); for (const k of ['key c', 'key a', 'key r', 'key Search']) await tap(k);
     ok(last('search').q === 'car', 'search'); say({ ev: 'results', n: last('search').n, q: 'car', items: Array.from({ length: 28 }, (_, i) => Object.assign({}, item, { id: 'vid' + (10000000 + i) })) });
-    await wait(30); v = await draw(); await wait(20); ok(v.length === 1 && v[0].id === 2, 'previews'); ok(last('thumbs').ids.length === last('thumbs').cols * 2, 'one page of previews');
-    await tap('pagedown'); await wait(20); ok(last('thumbs').ids[0] === 'vid' + (10000000 + last('thumbs').cols * 2), 'the next page'); ok(Array.isArray(last('thumbs').next), 'and the one after it');
+    await wait(30); v = await draw(); await wait(20); ok(v.length === 2 && v.every((x) => x.id === 2), 'previews'); ok(last('thumbs').ids.length === last('thumbs').cols * 4 && new Set(last('thumbs').at).size === last('thumbs').cols * 4, 'this page of previews and the next one');
+    await tap('pagedown'); await wait(20); ok(last('thumbs').ids[0] === 'vid' + (10000000 + last('thumbs').cols * 2), 'the next page');
     await tap('res0'); ok(last('open').item.id === last('thumbs').ids[0], 'a result opens');
     // the player goes away during a search: asked again by itself once it is back
     hu.display.onTab(2); await draw(); await tap('new'); for (const k of ['key d', 'key Search']) await tap(k);
@@ -141,13 +141,31 @@ hu.start();
         got.length = 0; acc({ state: 'in' }); await wait(20); ok(last('home') && !last('home').fresh, 'approved: the videos come by themselves'); await see(); ok(keys().indexOf('res0') < 0, 'not yet');
         say({ ev: 'home', n: last('home').n - 1, items: vids(3, 'old') }); await see(); ok(keys().indexOf('res0') < 0, 'an old answer changes nothing');
         say({ ev: 'home', n: last('home').n, items: vids(33, 'rec') }); await see(); await wait(20); ok(keys().indexOf('res0') >= 0 && last('thumbs').ids[0] === 'rec10000000', 'the videos and their previews');
-        const per = last('thumbs').ids.length; await tap('pagedown'); await see(); await wait(20); ok(last('thumbs').ids[0] === 'rec' + (10000000 + per), 'the next page');
-        { const q = hu.display.pageTargets.find((x) => x.key === 'res1'); hu.display._touch(1, q.x + q.w - 20, q.y + 20); hu.display._touch(3, q.x + q.w - 20, q.y + 20); await wait(20); ok(last('add') && last('add').item.id === 'rec' + (10000001 + per) && !last('open'), 'the plus adds to the queue'); }
-        await tap('res0'); ok(last('open').item.id === 'rec' + (10000000 + per), 'a tap plays'); await see(); ok(keys().indexOf('res0') < 0, 'and shows the player');
+        // scrolled with a finger: no pages; previews and videos come as they get near, and no sooner
+        const cols = last('thumbs').cols, row = () => Math.floor(Math.min(...keys().filter((k) => /^res/.test(k)).map((k) => +k.slice(3))) / cols), here = () => hu.display.pageTargets.find((x) => x.key === 'res0');
+        const swipe = async (dy, still) => { const y0 = dy > 0 ? 480 : 200; hu.display._touch(1, 800, y0); for (let i = 1; i <= 10; i++) { hu.display._touch(2, 800, y0 - dy * i / 10); await wait(8); await hu.loopFn(); } if (still) await wait(150); hu.display._touch(3, 800, y0 - dy); await wait(20); await draw(); };
+        const rest1 = async () => { for (let i = 0; i < 30; i++) { await hu.loopFn(); await wait(5); } await draw(); };
+        const rest = async () => { for (let i = 0; i < 120; i++) { await hu.loopFn(); await wait(20); } await draw(); };
+        ok(keys().indexOf('pagedown') < 0 && keys().indexOf('pageup') < 0 && keys().indexOf('refresh') >= 0, 'no Back and More');
+        ok(last('thumbs').ids.length <= cols * 4 && !last('more'), 'nobody scrolls: no more than a row ahead');
+        got.length = 0; await swipe(250, true); const y1 = here() ? here().y : -999; await rest(); ok((here() ? here().y : -999) === y1, 'a finger that stops leaves it there'); ok(!last('open') && !last('add'), 'a swipe is no tap');
+        ok(last('thumbs').ids.length > cols * 3 && new Set(last('thumbs').at).size === last('thumbs').at.length && Math.max(...last('thumbs').at) < cols * 6, 'each preview at its own place'); ok(row() >= 1, 'a row further: ' + row());
+        await see(); await wait(20); ok(got.filter((m) => m.op === 'more').length === 1 && last('more').i === 33 && last('more').id === 'rec10000032', 'more videos are asked for once, before the end is there: ' + JSON.stringify(last('more')));
+        { const y = hu.display.pageTargets.find((x) => x.key === 'res' + cols * 2).y; say({ ev: 'more', n: last('more').n, items: vids(40, 'rec').slice(30).concat(vids(30, 'nxt')) }); await see(); ok(hu.display.pageTargets.find((x) => x.key === 'res' + cols * 2).y === y, 'they come without a jump'); }
+        { const r0 = row(); await swipe(200); const r1 = row(); await rest(); ok(row() > r1 && r1 >= r0, 'let go on the move: it goes on, and stops: ' + [r0, r1, row()]); }
+        { let k = 0; while (k++ < 12 && got.filter((m) => m.op === 'more').length < 2) await swipe(250); ok(k < 12 && last('more').i === 70, 'on and on, none twice: ' + last('more').i); say({ ev: 'more', n: last('more').n, items: [], end: true }); await see(); for (let i = 0; i < 12; i++) await swipe(250); await rest(); ok(keys().indexOf('res69') >= 0 && got.filter((m) => m.op === 'more').length === 2, 'the end is the end'); }
+        // a touch stops it and opens nothing
+        await swipe(-250); { const q = hu.display.pageTargets.filter((x) => /^res/.test(x.key))[cols + 1]; hu.display._touch(1, q.x + 60, q.y + q.h / 2); hu.display._touch(3, q.x + 60, q.y + q.h / 2); await wait(20); ok(!last('open'), 'a touch stops it'); await rest(); }
+        // the controller: from card to card, and the page follows
+        { hu.display.focusKey = 'tgt:res' + (Math.floor(+keys().filter((k) => /^res/.test(k))[0].slice(3) / cols) * cols + 1); for (let i = 0; i < 12; i++) { const f = +hu.display.focusKey.slice(7); await rest1(); const q = hu.display.pageTargets.find((x) => x.key === 'res' + f); ok(q && Math.abs(q.h - (158 * 0.9 + 44)) < 1, 'the card is whole: ' + f); if (f >= cols) { ok(keys().indexOf('res' + (f - cols)) >= 0, 'and one can go on up'); hu.display.focusKey = 'tgt:res' + (f - cols); } } hu.display.focusKey = null; await draw(); }
+        ok(row() === 0, 'back at the top'); await swipe(250, true); await rest(); const at = row() * cols + cols, name = 'res' + at, id = 'rec' + (10000000 + at);
+        { const q = hu.display.pageTargets.find((x) => x.key === name), x = q.x + q.w - 20, y = q.y + 20; got.length = 0; hu.display._touch(1, x, y); hu.display._touch(2, x, y - 60); hu.display._touch(2, x, y); await wait(120); hu.display._touch(3, x, y); await wait(20); ok(!last('add'), 'a swipe that begins on the plus adds nothing'); await rest(); }
+        { const q = hu.display.pageTargets.find((x) => x.key === name); hu.display._touch(1, q.x + q.w - 20, q.y + 20); hu.display._touch(3, q.x + q.w - 20, q.y + 20); await wait(20); ok(last('add') && last('add').item.id === id && !last('open'), 'the plus adds to the queue'); }
+        await tap(name); ok(last('open').item.id === id, 'a tap plays'); await see(); ok(keys().indexOf(name) < 0, 'and shows the player');
         state(); await see(); ok(['Home', 'Search', 'Queue', 'Phone'].every((k) => keys().indexOf(k) >= 0) && keys().indexOf('size') < 0, 'the ways out of the video: ' + keys());
         { const q = ['Home', 'Search', 'Queue', 'Phone'].map((k) => hu.display.pageTargets.find((x) => x.key === k)); ok(q.every((x, i) => !i || x.x >= q[i - 1].x + q[i - 1].w), 'side by side'); }
-        got.length = 0; await tap('Home'); await see(); ok(keys().indexOf('res0') >= 0 && !last('stop') && !last('pause'), 'Home from the video, which plays on'); hu.display.onTab(1); await see();
-        got.length = 0; hu.display.onTab(0); await see(); ok(keys().indexOf('res0') >= 0, 'back on Home: still there, no waiting'); say({ ev: 'home', n: last('home').n, items: vids(33, 'rec') }); await see(); await wait(20); ok(!last('thumbs') || last('thumbs').ids[0] === 'rec' + (10000000 + per), 'on the same page');
+        got.length = 0; await tap('Home'); await see(); ok(keys().indexOf(name) >= 0 && !last('stop') && !last('pause'), 'Home from the video, which plays on'); hu.display.onTab(1); await see();
+        got.length = 0; hu.display.onTab(0); await see(); ok(keys().indexOf(name) >= 0, 'back on Home: still there, no waiting'); say({ ev: 'home', n: last('home').n, items: vids(40, 'rec').concat(vids(30, 'nxt')) }); await see(); ok(keys().indexOf(name) >= 0 && row() > 0, 'on the same place');
         hu.display.onTab(2); await see(); hu.display.onTab(0); await see();
         got.length = 0; await tap('refresh'); await wait(20); ok(last('home').fresh === true, 'fresh ones'); say({ ev: 'home', n: last('home').n, items: [], error: 'YouTube cannot be reached' }); await see(); ok(keys().indexOf('res0') < 0 && keys().indexOf('refresh') >= 0, 'an error, and a way on');
         await tap('Sign out'); await wait(20); ok(!last('signout'), 'one tap is not enough'); await see(); await tap('Confirm'); await wait(20); ok(last('signout'), 'the second signs out'); acc({}); await see(); ok(keys().join() === 'signin', 'nothing of it is left');

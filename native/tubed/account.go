@@ -33,8 +33,9 @@ const (
 	tvGrant   = "http://oauth.net/grant_type/device/1.0"
 
 	homeKeeps = 30 * time.Minute // recommendations this old are asked for anew
-	homeMost  = 100
-	homeGood  = 60 // with fewer YouTube is asked for more, twice at most
+	homeMost  = 1000
+	homeMore  = 14 // so many at least, each time
+	homeGood  = 35 // with fewer YouTube is asked for more, twice at most; the rest once somebody scrolls there (More)
 )
 
 // tvApp is what YouTube's TV page calls itself towards Google. It is read from that page when it is needed.
@@ -77,6 +78,8 @@ type Account struct {
 	keyEnd       time.Time
 	items        []Item
 	itemsAt      time.Time
+	next         string // how to ask for the ones after them
+	over         bool   // there are none
 
 	keyMu, homeMu sync.Mutex // one question at a time
 }
@@ -489,24 +492,66 @@ func (a *Account) Home(ctx context.Context, fresh bool) ([]Item, error) {
 		log.Printf("Home without videos: %s", kinds(m)) // YouTube's names for the parts of a page, nothing personal
 		return nil, errors.New("YouTube recommends nothing for this account. Its watch history may be turned off")
 	}
+	tok := tvMore(m)
 	for range 2 {
-		tok := tvMore(m)
 		if tok == "" || len(l) >= homeGood {
 			break
 		}
 		if m, err = a.browse(ctx, map[string]any{"continuation": tok}); err != nil {
 			break // what is there is enough
 		}
-		l = watchable(videos(m, l))
+		l, tok = watchable(videos(m, l)), tvMore(m)
 	}
-	l = l[:min(len(l), homeMost)]
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.gen != gen { // somebody else's by now
 		return nil, errSignedOut
 	}
-	a.items, a.itemsAt = l, time.Now()
+	a.items, a.itemsAt, a.next, a.over = l, time.Now(), tok, false
 	return l, nil
+}
+
+// More is what comes after the first n videos, the last of which is last. Where YouTube's page ends a new one is asked
+// for, and what it has that was not there yet goes on below; end: nothing is left.
+func (a *Account) More(ctx context.Context, n int, last string) (l []Item, end bool, err error) {
+	a.homeMu.Lock()
+	defer a.homeMu.Unlock()
+	a.mu.Lock()
+	had, tok, over, gen := a.items, a.next, a.over, a.gen
+	a.mu.Unlock()
+	if n < 1 || n > len(had) || had[n-1].ID != last { // another list by now: the app leaves out what it has
+		n = 0
+	}
+	if len(had) == 0 {
+		return nil, false, errors.New("No recommendations yet")
+	}
+	if n < len(had) || over {
+		return had[n:], over, nil
+	}
+	all := had
+	for i := 0; i < 3 && len(all) < len(had)+homeMore; i++ {
+		q := map[string]any{"continuation": tok}
+		if tok == "" {
+			q = map[string]any{"browseId": "FEwhat_to_watch"}
+		}
+		m, e := a.browse(ctx, q)
+		if e != nil {
+			err, tok = e, "" // perhaps too old to be asked for: the next time from the start
+			break
+		}
+		all, tok = watchable(videos(m, all)), tvMore(m)
+	}
+	over = err == nil && len(all) == len(had) || len(all) >= homeMost
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.gen != gen {
+		return nil, false, errSignedOut
+	}
+	a.items, a.next, a.over = all, tok, over
+	if len(all) > n {
+		err = nil
+	}
+	return all[n:], over, err
 }
 
 // Old: the unit has slept, which the times above do not know.
