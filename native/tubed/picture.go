@@ -206,7 +206,8 @@ const (
 	lateMost  = 0.35                   // seconds the picture may be behind
 	dryMost   = 10 * time.Second       // waiting for more after the picture that is there: no longer than this
 	slowFor   = 2500 * time.Millisecond
-	riseLeast = 8 * time.Second // between two steps up (Shaka Player's switchInterval)
+	heavyFor  = 600 * time.Millisecond // all is there and still late for this long: a smaller one, before lateMost stops both
+	riseLeast = 8 * time.Second        // between two steps up (Shaka Player's switchInterval)
 
 	// The rules of the open players: as hls.js does it, a version is taken when it needs 0.7 of the connection at most, and
 	// left when the picture would run out, not once it has.
@@ -292,7 +293,19 @@ func (p *Player) video(ctx context.Context, gen int, r *Resolved, first chan str
 	begun, fresh, flow := false, false, 0
 	short, shortT := 0, time.Time{}      // how often the chip gave too little lately, and since when
 	rise, rose := riseLeast, time.Time{} // a better picture is tried after this long; when the last one was
-	stay := func() {                     // the better one does not come fast enough: the smaller one goes on, with all it has
+	spare := -1                          // the smaller one that played before, with what it still has
+	// back is where to go when this one runs short: to that one while it reaches further, else to one that the connection manages.
+	back := func() int {
+		to := max(k+1, p.choose(l))
+		if spare > k && l[spare].url != "" {
+			_, at := running()
+			if s, all := p.streams.Stock(l[spare].url, math.Max(0, at), r.Duration); all || s > left()+riseHas {
+				to = spare
+			}
+		}
+		return min(to, len(l)-1)
+	}
+	stay := func() { // the better one does not come fast enough: the smaller one goes on, with all it has
 		nx.cancel()
 		p.streams.Drop(l[k].url)
 		nx, k = nil, cur.k
@@ -349,8 +362,12 @@ func (p *Player) video(ctx context.Context, gen int, r *Resolved, first chan str
 				if cur != nil {
 					cur.cancel()
 				}
+				spare = -1
+				if cur != nil && nx.k < cur.k {
+					spare = cur.k
+				}
 				for i, v := range l { // the ones given up on the way too
-					if i != nx.k && v.url != "" {
+					if i != nx.k && i != spare && v.url != "" {
 						p.streams.Drop(v.url)
 						v.url = ""
 					}
@@ -486,7 +503,17 @@ func (p *Player) video(ctx context.Context, gen int, r *Resolved, first chan str
 					p.mu.Lock()
 					lead := p.lead
 					p.mu.Unlock()
-					open(max(k+1, p.choose(l)), max(0, left()-lead-1)) // first what is ready of this one
+					open(back(), max(0, left()-lead-1)) // first what is ready of this one
+				}
+			}
+		}
+		// the smaller one of before is of no more use
+		if spare >= 0 && nx == nil && cur != nil && spare > cur.k {
+			if s, all := stock(); all || s > riseFrom {
+				_, at := running()
+				if t, _ := p.streams.Stock(l[spare].url, math.Max(0, at), r.Duration); all || t < s {
+					p.streams.Drop(l[spare].url)
+					l[spare].url, spare = "", -1
 				}
 			}
 		}
@@ -550,9 +577,13 @@ func (p *Player) video(ctx context.Context, gen int, r *Resolved, first chan str
 				if d > -0.2 {
 					gap = time.Duration(2.5 / cur.fps * float64(time.Second))
 				}
-				if !late.IsZero() && nx == nil && (d < -2 || time.Since(late) > slowFor) {
+				_, _, waits := p.streams.Ahead(l[k].url)
+				most := slowFor
+				if !waits && k < len(l)-1 && !cur.chip.Load() {
+					most = heavyFor
+				}
+				if !late.IsZero() && nx == nil && (d < -2 || time.Since(late) > most) {
 					late = time.Time{}
-					_, _, waits := p.streams.Ahead(l[k].url)
 					switch {
 					case waits || d < -2: // it was held up: on from where the sound is
 						open(k, 0)

@@ -18,7 +18,7 @@ import (
 	"syscall"
 )
 
-const version = "0.3.13" // always the app's own number
+const version = "0.3.14" // always the app's own number
 
 func gid(name string) int {
 	g, err := user.LookupGroup(name)

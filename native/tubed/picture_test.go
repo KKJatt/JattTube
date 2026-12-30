@@ -429,6 +429,41 @@ func TestPictureTriedTooEarly(t *testing.T) {
 	}
 }
 
+// The connection goes away just after the climb to 1080p: the smaller one, with all it still has, plays on.
+func TestPictureFallsBack(t *testing.T) {
+	c, l, v := ladderRig(t, 2500*kbit)
+	c.p.Open(Item{ID: "ladderaaaaa"})
+	c.playing()
+	time.Sleep(5 * time.Second)
+	l.set(9000 * kbit)
+	until(t, "1080p", 30*time.Second, func() bool { return c.p.Snapshot().Q == 1080 })
+	time.Sleep(time.Second)
+	at := time.Now()
+	l.set(0)
+	stopped, _ := stops(c, v, 13*time.Second)
+	_, _, _, h := v.report(t, "away after the climb", at)
+	if stopped > 0.6 || h >= 1080 { // it was 5 s
+		t.Errorf("stopped for %.1f s, %dp", stopped, h)
+	}
+}
+
+// 1080p is a little too much for the head unit: a smaller one comes before the video stops again and again.
+func TestPictureTooHeavy(t *testing.T) {
+	c, _, v := ladderRig(t, 20000*kbit)
+	ff := filepath.Join(c.cfg.Dir, "kk-ffmpeg")
+	real, _ := os.Readlink(ff)
+	os.Remove(ff)
+	os.WriteFile(ff, []byte("#!/bin/sh\ncase \"$*\" in *scale=1920*) exec "+real+" -readrate 0.8 \"$@\";; esac\nexec "+real+" \"$@\"\n"), 0o755)
+	c.p.Open(Item{ID: "ladderaaaaa"})
+	c.playing()
+	at := time.Now()
+	stopped, _ := stops(c, v, 12*time.Second)
+	_, _, _, h := v.report(t, "too heavy", at)
+	if stopped > 0.8 || h != 720 {
+		t.Errorf("stopped for %.1f s, %dp", stopped, h)
+	}
+}
+
 // pictures: the picture streams there are now.
 func (s *Streams) pictures() (l []*source) {
 	s.mu.Lock()
