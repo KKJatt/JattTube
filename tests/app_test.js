@@ -75,9 +75,13 @@ hu.start();
     // search: typed, sent, previews
     hu.display.onTab(2); await draw(); for (const k of ['key c', 'key a', 'key r', 'key Search']) await tap(k);
     ok(last('search').q === 'car', 'search'); say({ ev: 'results', n: last('search').n, q: 'car', items: Array.from({ length: 28 }, (_, i) => Object.assign({}, item, { id: 'vid' + (10000000 + i) })) });
-    await wait(30); v = await draw(); await wait(20); ok(v.length === 2 && v.every((x) => x.id === 2), 'previews'); ok(last('thumbs').ids.length === last('thumbs').cols * 4 && new Set(last('thumbs').at).size === last('thumbs').cols * 4, 'this page of previews and the next one');
-    await tap('pagedown'); await wait(20); ok(last('thumbs').ids[0] === 'vid' + (10000000 + last('thumbs').cols * 2), 'the next page');
-    await tap('res0'); ok(last('open').item.id === last('thumbs').ids[0], 'a result opens');
+    await wait(30); v = await draw(); await wait(20); ok(v.length >= 2 && v.every((x) => x.id === 2), 'previews'); ok(last('thumbs').ids.length <= last('thumbs').cols * 4 && keys().indexOf('pagedown') < 0 && !last('more'), 'a row ahead, no pages');
+{ const swipe = async (dy) => { hu.display._touch(1, 800, 480); for (let i = 1; i <= 10; i++) { hu.display._touch(2, 800, 480 - dy * i / 10); await wait(8); await hu.loopFn(); } await wait(120); hu.display._touch(3, 800, 480 - dy); await wait(20); await draw(); };
+        await swipe(250); await wait(20); ok(last('more') && last('more').q === 'car' && last('more').i === 28 && last('more').id === 'vid10000027' && !last('open'), 'a finger scrolls, and more are asked for: ' + JSON.stringify(last('more')));
+        await tap('key c').then(() => ok(false, 'keys'), () => ok(true, 'no keys over it'));
+        say({ ev: 'more', n: last('more').n, q: 'car', items: Array.from({ length: 20 }, (_, i) => Object.assign({}, item, { id: 'vid' + (10000028 + i) })), end: true }); await wait(20); await draw(); for (let i = 0; i < 9; i++) await swipe(250);
+        ok(keys().indexOf('res47') >= 0 && got.filter((m) => m.op === 'more').length === 1, 'to the end, asked once'); }
+    await tap('res47'); ok(last('open').item.id === 'vid10000047', 'a result opens');
     // the player goes away during a search: asked again by itself once it is back
     hu.display.onTab(2); await draw(); await tap('new'); for (const k of ['key d', 'key Search']) await tap(k);
     { const n1 = last('search').n; got.length = 0; sock.destroy(); for (let i = 0; i < 60 && !last('search'); i++) await wait(100);
@@ -96,7 +100,7 @@ hu.start();
     { const s = async () => { hu.display.onTab(2); await draw(); if (keys().indexOf('new') >= 0) await tap('new'); for (const k of ['key e', 'key Search']) await tap(k); return last('search').n; };
         const n1 = await s(), l = (k) => Array.from({ length: k }, (_, i) => Object.assign({}, item, { id: 'mor' + (10000000 + i) }));
         say({ ev: 'results', n: n1, q: 'e', items: l(12), more: true }); await wait(20); await draw(); ok(keys().indexOf('res0') >= 0, 'the first results are there at once');
-        say({ ev: 'results', n: n1, q: 'e', items: l(28) }); await wait(20); await draw(); await tap('pagedown'); await wait(20); ok(last('thumbs').ids[0] === 'mor' + (10000000 + last('thumbs').cols * 2), 'and the rest after'); }
+        say({ ev: 'results', n: n1, q: 'e', items: l(28) }); await wait(20); await draw(); await wait(20); ok(last('thumbs').ids.length > 12 && !got.some((m) => m.op === 'more' && m.q === 'e'), 'and the rest after, nothing asked for twice'); }
     // sound: a tap in the player, at once, no way through the car's settings
     state(); hu.display.onTab(1); await wait(20); await draw(); if (keys().indexOf('sound') < 0) { hu.display._touch(1, 700, -30); hu.display._touch(3, 700, -30); await draw(); }
     await tap('sound'); await wait(20); ok(last('set').sound === 'off', 'off'); await tap('sound'); await wait(20); ok(last('set').sound === 'auto', 'and on'); ok(keys().indexOf('vol+') >= 0, 'the volume without the car');

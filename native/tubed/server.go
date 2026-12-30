@@ -338,10 +338,17 @@ func (s *Server) do(c *conn, r request) {
 		return
 	case "more":
 		async(func() {
-			l, end, err := s.acc.More(bg, r.I, r.ID)
-			m := map[string]any{"ev": "more", "n": r.N, "items": append([]Item{}, l...), "end": end}
+			var l []Item
+			end := true
+			var err error
+			if r.Q == "" {
+				l, end, err = s.acc.More(bg, r.I, r.ID)
+			} else if s.yt != nil {
+				l, end, err = s.yt.More(bg, r.Q, r.ID)
+			}
+			m := map[string]any{"ev": "more", "n": r.N, "q": r.Q, "items": append([]Item{}, l...), "end": end}
 			if err != nil {
-				log.Printf("Home, more: %v", err)
+				log.Printf("more: %v", err)
 				m["error"] = plain(err)
 			}
 			s.send(c, m)
