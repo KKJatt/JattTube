@@ -367,3 +367,18 @@ func TestPictureStaysWhileItTriesAgain(t *testing.T) {
 		t.Errorf("%+v", s)
 	}
 }
+
+// A fast connection after a weak one: its pieces are too short to tell alone, and still it is known for what it is. It
+// was taken for the weak one, and the picture stayed small.
+func TestFastLineIsKnown(t *testing.T) {
+	s := &Streams{}
+	s.Expect(200 * 1000)
+	for range 20 {
+		s.meter.add(1, 0)
+		time.Sleep(50 * time.Millisecond)
+		s.meter.add(-1, 1<<20)
+	}
+	if v := s.Speed(); v < 5e6 {
+		t.Errorf("20 MB a second are taken for %.1f", v/1e6)
+	}
+}
