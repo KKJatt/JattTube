@@ -182,7 +182,7 @@ func TestGoOnAfterTheCarWasOff(t *testing.T) {
 	}
 }
 
-// A preview that does not come at first comes later; the next page's are there before it is opened.
+// A preview that does not come at first comes later, each at its place; scrolled on, the others stay and are not fetched again.
 func TestPreviewsComeInTheEnd(t *testing.T) {
 	r := newRig(t, "http://127.0.0.1:1")
 	var n atomic.Int32
@@ -201,12 +201,46 @@ func TestPreviewsComeInTheEnd(t *testing.T) {
 	r.thumbs.host = web.URL + "/"
 	r.thumbs.cache = map[string]*image.YCbCr{}
 	r.gate.Beat(true)
-	r.thumbs.Show([]string{"aaaaaaaaaaa"}, 5, "bbbbbbbbbbb")
-	until(t, "both", 6*time.Second, func() bool {
-		r.thumbs.mu.Lock()
-		defer r.thumbs.mu.Unlock()
-		return r.thumbs.cache["aaaaaaaaaaa"] != nil && r.thumbs.cache["bbbbbbbbbbb"] != nil
-	})
+	var mu sync.Mutex
+	var q int
+	var in []string
+	r.thumbs.told = func(n int, l []string) { mu.Lock(); q, in = n, l; mu.Unlock() }
+	has := func(n int, at map[int]string) func() bool {
+		return func() bool {
+			mu.Lock()
+			defer mu.Unlock()
+			if q != n || len(in) != 5*thumbRows {
+				return false
+			}
+			for i, id := range at {
+				if in[i] != id {
+					return false
+				}
+			}
+			return true
+		}
+	}
+	r.thumbs.Show(1, []string{"aaaaaaaaaaa", "bbbbbbbbbbb"}, []int{0, 29}, 5)
+	until(t, "both", 6*time.Second, has(1, map[int]string{0: "aaaaaaaaaaa", 29: "bbbbbbbbbbb"}))
+	w := r.thumbs.width()
+	r.thumbs.mu.Lock()
+	im := r.thumbs.cache["bbbbbbbbbbb"]
+	if a, b := r.thumbs.sheet[(5*pitchY+40)*w+4*pitchX+99], im.Y[40*im.YStride+99]; a != b || a == 30 {
+		t.Error("not at its place", a, b)
+	}
+	r.thumbs.mu.Unlock()
+	was := n.Load()
+	r.thumbs.Show(2, []string{"ccccccccccc", "bbbbbbbbbbb"}, []int{0, 29}, 5)
+	until(t, "one row on", 6*time.Second, has(2, map[int]string{0: "ccccccccccc", 29: "bbbbbbbbbbb"}))
+	r.thumbs.Show(3, []string{"aaaaaaaaaaa"}, []int{0}, 5)
+	until(t, "and back", 6*time.Second, has(3, map[int]string{0: "aaaaaaaaaaa", 29: "bbbbbbbbbbb"}))
+	if n.Load() != was+1 {
+		t.Error("fetched again", n.Load()-was)
+	}
+	r.thumbs.Show(4, []string{"ddddddddddd", "not a video", "eeeeeeeeeee"}, []int{99, 1, -1}, 5) // no such places
+	if r.thumbs.sheet != nil {
+		t.Error("nothing to show, and not blank")
+	}
 }
 
 func TestNamesAreRemembered(t *testing.T) {

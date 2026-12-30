@@ -53,7 +53,7 @@ func NewNet(leasePath string) *Net {
 		TLSHandshakeTimeout:   12 * time.Second,
 		ResponseHeaderTimeout: 60 * time.Second,
 		IdleConnTimeout:       60 * time.Second,
-		MaxIdleConnsPerHost:   4,
+		MaxIdleConnsPerHost:   8,                         // a row of previews at once
 		Proxy:                 http.ProxyFromEnvironment, // unset on the unit; used by the tests
 	}}
 	return n
