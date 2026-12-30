@@ -53,7 +53,9 @@ func newLists(t *testing.T) *fakeLists {
 			fmt.Fprintf(w, `{%s,"contents":{"twoColumnWatchNextResults":{"playlist":{"playlist":{"contents":[{"playlistPanelVideoRenderer":{"videoId":"mixmixmix01","title":{"simpleText":"Mix"},"lengthText":{"simpleText":"3:05"}}},{"playlistPanelVideoRenderer":{"videoId":"mixmixmix02","title":{"simpleText":"Mix 2"}}}]}}}}}`, rc)
 		case q["continuation"] == "TOK":
 			time.Sleep(slow)
-			fmt.Fprintf(w, `{%s,"onResponseReceivedCommands":[{"appendContinuationItemsAction":{"continuationItems":[{"itemSectionRenderer":{"contents":[%s]}},%s]}}]}`, rc, page(18, 20), next)
+			fmt.Fprintf(w, `{%s,"onResponseReceivedCommands":[{"appendContinuationItemsAction":{"continuationItems":[{"itemSectionRenderer":{"contents":[%s]}},%s]}}]}`, rc, page(18, 20), strings.Replace(next, "TOK", "TOK2", 1))
+		case q["continuation"] == "TOK2": // it says that there is more, and has nothing new then
+			fmt.Fprintf(w, `{%s,"onResponseReceivedCommands":[{"appendContinuationItemsAction":{"continuationItems":[{"itemSectionRenderer":{"contents":[%s]}},%s]}}]}`, rc, page(30, 25), strings.Replace(next, "TOK", "TOK2", 1))
 		default: // a live one, the same one twice, and a newer kind of entry
 			live := v(900, `,"badges":[{"metadataBadgeRenderer":{"style":"BADGE_STYLE_TYPE_LIVE_NOW"}}]`)
 			lock := `{"lockupViewModel":{"contentId":"lockuplocku","contentType":"LOCKUP_CONTENT_TYPE_VIDEO","contentImage":{"thumbnailViewModel":{"overlays":[{"x":{"thumbnailBadgeViewModel":{"text":"4:05"}}}]}},"metadata":{"lockupMetadataViewModel":{"title":{"content":"New kind"},"metadata":{"contentMetadataViewModel":{"metadataRows":[{"metadataParts":[{"text":{"content":"LC"}}]}]}}}}}}`
@@ -82,6 +84,29 @@ func TestQuickSearch(t *testing.T) {
 	n := f.n()
 	if l, err = y.Search(context.Background(), "song", nil); err != nil || len(l) != 40 || f.n() != n {
 		t.Fatal("asked twice for the same")
+	}
+	// scrolled on
+	bg := context.Background()
+	if l, end, err := y.More(bg, "song", "vid00000029"); err != nil || end || len(l) != 8 || l[0].ID != "vid00000030" || f.n() != n {
+		t.Fatal("asked for what is there", len(l), end, err)
+	}
+	f.bad = true
+	if l, end, err := y.More(bg, "song", "vid00000037"); err == nil || end || len(l) != 0 {
+		t.Fatal("no answer is not the end", len(l), end, err)
+	}
+	f.bad = false
+	if l, end, err := y.More(bg, " song ", "vid00000037"); err != nil || end || len(l) != 17 || l[0].ID != "vid00000038" {
+		t.Fatal(len(l), end, err)
+	}
+	if l, end, err := y.More(bg, "song", "vid00000054"); err != nil || !end || len(l) != 0 {
+		t.Fatal("the end", len(l), end, err)
+	}
+	n = f.n()
+	if _, end, _ := y.More(bg, "song", "vid00000054"); !end || f.n() != n {
+		t.Fatal("asked for ever")
+	}
+	if l, end, _ := y.More(bg, "never searched", "vid00000054"); !end || len(l) != 0 || f.n() != n {
+		t.Fatal("found another way: that was all")
 	}
 	if v := y.Visitor(context.Background(), false); v != "VISITOR1" || f.n() != n {
 		t.Fatal(v)

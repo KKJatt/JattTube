@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -32,6 +33,7 @@ type Innertube struct {
 type found struct {
 	items []Item
 	at    time.Time
+	next  string // how to ask for the ones after them, "": there are none
 }
 
 func NewInnertube(hc *http.Client, base string) *Innertube {
@@ -151,22 +153,59 @@ func (y *Innertube) Search(ctx context.Context, q string, first func([]Item)) ([
 	if len(items) == 0 {
 		return nil, errors.New("no list in the answer")
 	}
-	if tok := continuation(m); tok != "" && len(items) < 28 {
+	tok := continuation(m)
+	if tok != "" && len(items) < 28 {
 		if first != nil {
 			first(items)
 		}
 		if m, err := y.post(ctx, "search", map[string]any{"continuation": tok}); err == nil {
-			items = videos(m, append([]Item{}, items...))
+			items, tok = videos(m, append([]Item{}, items...)), continuation(m)
 		}
 	}
-	items = items[:min(len(items), 40)]
 	y.mu.Lock()
 	if len(y.seen) > 40 {
 		y.seen = map[string]found{}
 	}
-	y.seen[q] = found{items, time.Now()}
+	y.seen[q] = found{items, time.Now(), tok}
 	y.mu.Unlock()
 	return items, nil
+}
+
+// More is what a search found after the video last, without what cannot be played; end: nothing is left.
+func (y *Innertube) More(ctx context.Context, q, last string) (l []Item, end bool, err error) {
+	q = strings.TrimSpace(q)
+	y.mu.Lock()
+	f, ok := y.seen[q]
+	y.mu.Unlock()
+	if !ok { // a link, or found by yt-dlp: that was all
+		return nil, true, nil
+	}
+	n := 1 + slices.IndexFunc(f.items, func(i Item) bool { return i.ID == last }) // not there: all of them, the app knows which it has
+	if l = playable(f.items[n:]); len(l) > 0 {
+		return l, false, nil
+	}
+	all := f.items
+	for i := 0; i < 3 && f.next != "" && len(l) < homeMore; i++ {
+		var m map[string]any
+		if m, err = y.post(ctx, "search", map[string]any{"continuation": f.next}); err != nil {
+			break
+		}
+		all, f.next = videos(m, append([]Item{}, all...)), continuation(m)
+		l = playable(all[n:])
+	}
+	if len(l) > 0 {
+		err = nil
+	} else if err == nil {
+		f.next = ""
+	}
+	if len(all) >= homeMost {
+		f.next = ""
+	}
+	f.items = all
+	y.mu.Lock()
+	y.seen[q] = f
+	y.mu.Unlock()
+	return l, f.next == "" && err == nil, err
 }
 
 // Mix is what YouTube plays after a video.
@@ -369,7 +408,7 @@ func continuation(v any) (tok string) {
 			return text(c, "continuationEndpoint", "continuationCommand", "token")
 		}
 		for k, e := range x {
-			if k == "contents" || strings.HasSuffix(k, "Renderer") || strings.HasSuffix(k, "Contents") {
+			if k == "contents" || k == "onResponseReceivedCommands" || k == "appendContinuationItemsAction" || k == "continuationItems" || strings.HasSuffix(k, "Renderer") || strings.HasSuffix(k, "Contents") {
 				if t := continuation(e); t != "" {
 					tok = t
 				}
